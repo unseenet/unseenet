@@ -220,3 +220,19 @@ def test_the_chain_carries_every_later_list(keys, monkeypatch):
     stray = rk.make_body(4, [keys[1].key_text], 1, prev=three)
     assert rk.chain_text(votes + rk.votes_from("x", "release-keys 4",
                                                 rk.add_vote(stray, keys[1]))) == chain
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (1, 0, 2), (2, 1, 0)])
+def test_the_project_keys_signature_is_last_whoever_signs_first(keys, monkeypatch, order):
+    """0.7 and older read the last block only, and trust only the project key."""
+    monkeypatch.setattr(rk, "PROJECT_FIRST", first(keys).body)
+    monkeypatch.setattr(update, "PROJECT_KEY", keys[0].key_text)
+    sig = None
+    for i in order:
+        sig = update.add_signature(sig, SUMS, keys[i])
+    # as 0.7's check_signature read the file
+    fields = dict(line.split(": ", 1) for line in sig.splitlines() if ": " in line)
+    assert fields["key"] == keys[0].key_text
+    assert fields["signature"] == keys[0].sign_text(update.PURPOSE_RELEASE, SUMS)
+    assert len(update.signature_blocks(sig)) == 3
+    update.check_signature(SUMS, sig, "stable")

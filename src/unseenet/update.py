@@ -177,11 +177,15 @@ def signature_blocks(sig: str) -> list[tuple[str, str]]:
 
 
 def add_signature(sig: str | None, sums: bytes, identity: crypto.Identity) -> str:
-    """``sig`` with this key's block added (once): signers sign one after another."""
+    """``sig`` with this key's block added (once): signers sign one after another, in any
+    order. The project key's block is kept last: 0.7 and older read only the last block
+    and know only that key, so with a reserve key's last they would refuse the release."""
     blocks = [b for b in re.split(r"\n\s*\n", (sig or "").strip()) if b.strip()]
     if any(k == identity.key_text for k, _ in signature_blocks(sig or "")):
         return "\n\n".join(blocks) + "\n"
-    return "\n".join(b.rstrip("\n") + "\n" for b in blocks + [signature_text(sums, identity)])
+    blocks.append(signature_text(sums, identity))
+    blocks.sort(key=lambda b: any(k == PROJECT_KEY for k, _ in signature_blocks(b)))
+    return "\n".join(b.rstrip("\n") + "\n" for b in blocks)
 
 
 def check_signature(sums: bytes, sig: str, channel: str, keys=None) -> str:

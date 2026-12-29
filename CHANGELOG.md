@@ -32,6 +32,10 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Fixed
 
+- **0.7 servers and sticks take a release signed with two keys** (#822): they read only the
+  last signature in `SHA256SUMS.txt.sig` and know only the project key, so a reserve key's
+  signature added after it made them refuse the release. The project key's signature is now
+  always kept last, whoever signs first.
 - **A list council's groups follow its members** (UN-RFC 0020 section 4, #56): the list
   groups, the reports and claims groups and the announcement groups (the gateway
   directory among them) are now brought in step when the council's members change, as
