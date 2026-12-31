@@ -78,9 +78,9 @@ def candidates(node: Node, now: datetime, shunned=frozenset()) -> list[tuple[an.
     from: not stale, not itself, not a configured peer (by key or address), not shunned,
     and reachable here (an onion address; a test one only on a test network)."""
     mine = node.key.key_text if node.key is not None else None
-    peer_keys = {p.key for p in node.config.peers if p.key}
+    peer_keys = {p.key for p in node.peers() if p.key}          # configured and agreed (#230)
     peer_addresses = set()
-    for p in node.config.peers:
+    for p in node.peers():
         try:
             peer_addresses.add(transport.connect_target(p.address))
         except transport.AddressProblem:

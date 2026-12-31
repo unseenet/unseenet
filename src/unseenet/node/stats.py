@@ -201,11 +201,13 @@ class Stats:
         db = store.path
         now = time.time()
         peers = []
-        for pc in cfg.peers:
+        agreed = {pc.name for pc in node.agreed_peers()} if hasattr(node, "agreed_peers") else set()
+        for pc in (node.peers() if hasattr(node, "peers") else cfg.peers):
             p = self.peer(pc.name)
             p.address = pc.address
             p.authenticated_by = "key" if pc.key else ("password" if pc.password else "none")
             peers.append({"name": p.name, "address": p.address,
+                          "agreed": pc.name in agreed,        # peers.json, not node.toml (#230)
                           "authenticated_by": p.authenticated_by,
                           "queue": store.queue_length(p.name), "sent": p.sent,
                           "last_sent": p.last_sent, "last_error": p.last_error,
@@ -222,7 +224,7 @@ class Stats:
             "node": {"name": cfg.name, "version": node.node_info()["software"],
                      "key": node.key.key_text, "onion": self.onion, "started": self.started,
                      "uptime": now - self.started, "policy": node.node_info()["policy"],
-                     "peers_configured": len(cfg.peers)},
+                     "peers_configured": len(cfg.peers), "peers_agreed": len(agreed)},
             "tor": tor,
             "traffic": {"accepted": dict(self.accepted), "rejected": dict(self.rejected),
                         "served": self.served, "sent": self.sent,

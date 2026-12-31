@@ -87,7 +87,7 @@ class Fetching:
 
     async def _fetch_from_peers(self, message_id: str, group_id: str) -> bytes | None:
         from ...nntp import Client, strip_reader_headers
-        peers = [p for p in self.config.peers if wildmat(p.groups, group_id)]
+        peers = [p for p in self.peers() if wildmat(p.groups, group_id)]
         socks = getattr(self, "socks_port", None)
 
         async def one(peer) -> bytes | None:

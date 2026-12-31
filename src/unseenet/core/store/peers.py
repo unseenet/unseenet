@@ -78,6 +78,12 @@ class Peers:
             "SELECT message_id FROM peer_queue WHERE peer=? AND not_before <= ? "
             "ORDER BY not_before LIMIT ?", (peer, time.time(), limit))]
 
+    def drop_queue(self, peer: str) -> int:
+        """Forget everything queued for a peer that is no longer one (#230)."""
+        n = self.db.execute("DELETE FROM peer_queue WHERE peer=?", (peer,)).rowcount
+        self.db.commit()
+        return n
+
     def dequeue(self, peer: str, message_id: str) -> None:
         """Take an article off a peer's queue: sent, or not wanted."""
         self.db.execute("DELETE FROM peer_queue WHERE peer=? AND message_id=?", (peer, message_id))

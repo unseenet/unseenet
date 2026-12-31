@@ -9,6 +9,13 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **Peers without editing node.toml or restarting** (#230): `unseenet-node --add-peer
+  <address> --peer-key <key>` keeps a peer in `peers.json` in the data directory, and a
+  running node starts feeding and pulling from it within seconds; `--remove-peer <key>`
+  stops it the same way, and `--peers` lists them. Peers in `node.toml` always win. This
+  is where agreed peers (UN-RFC 0039, draft) will be kept. The monitor's stats say which
+  peers are agreed (`agreed`, `peers_agreed`).
+
 - **Nodes and coverage in people's words** (#863): each announced node in
   `GET /api/nodes/announced` has `carries_text` (what it says it carries, in a sentence),
   `checked_text` and `yours`; a group's `coverage` has `text` ("Carried by 3 announced
