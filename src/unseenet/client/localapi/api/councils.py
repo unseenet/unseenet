@@ -5,6 +5,7 @@ resign|sponsor|unsponsor|object`` (#841, #578).
 
 Belongs here: ``GET /api/councils``, ``GET /api/council``, ``GET /api/council/hearings``,
 ``GET /api/council/log``, ``GET /api/council/reports``, ``GET /api/council/candidates``,
+``GET /api/council/claims``,
 ``POST /api/council``.
 The rules are the session's (``Session.council_*``) and the core's (``core/council.py``).
 
@@ -210,6 +211,17 @@ class Councils:
         return {"group": gid,
                 "candidates": [{**c, "objections": dated(c["objections"])} for c in got["candidates"]],
                 "members": {k: dated(v) for k, v in got["members"].items()}}
+
+    async def council_claims(self, gid: str) -> dict:
+        """``GET /api/council/claims?group=``: the public claims of the last 30 days,
+        newest first - names for a registrar, top-level hierarchies for a list council -
+        each ``{"id", "date", "state", "sender", "action", "name", "expires", "text"}``
+        (UN-RFC 0054 section 8, UN-RFC 0020 section 5.2)."""
+        s = self._ready()
+        if not gid:
+            raise SessionError("which council? (group)")
+        return {"group": gid, "claims": [{**c, "date": _iso(c["date"]), "expires": _iso(c["expires"])}
+                                         for c in await s.council_claims(gid)]}
 
     async def council_post(self, body: dict) -> dict:
         """``POST /api/council`` ``{"group", "action", ...}``:

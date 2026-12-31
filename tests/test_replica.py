@@ -154,6 +154,14 @@ async def test_replicas_agree_admit_a_shadow_and_remove_a_member(net, monkeypatc
     # ... and every replica made the same decisions, refusals included (section 10)
     hashes = [[d[2] for d in r.reg.st["decisions"]] for r in (*reps, sh)]
     assert len(hashes[0]) == 7 and all(h == hashes[0] for h in hashes)
+    # ... and a person reads the claims in sentences (#928): newest first, given or not
+    shown = await user.council_claims(group, days=100, now=net.clock)
+    assert [c["name"] for c in shown][::-1] == ["lorensen", "andlo", "marsvin", "sonia", "jaxie",
+                                                "regin", "bente", "ole"][:len(shown)]
+    given = {c["name"]: c for c in shown if c["state"] == "given"}
+    assert set(given) == {"lorensen", "andlo", "marsvin"}
+    assert given["andlo"]["text"].startswith("The name andlo was given to ")
+    assert {c["state"] for c in shown} - {"given"} <= {"answered", "waiting"}
 
     # the shadow's reports agreed with the council, and it was admitted on probation
     assert admitted is not None

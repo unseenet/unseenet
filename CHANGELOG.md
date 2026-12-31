@@ -9,6 +9,12 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **Public claims in people's words** (#928 part 2): `GET /api/council/claims` gives the
+  claims of the last 30 days in a council's claims group - names for a registrar,
+  top-level hierarchies for a list council - newest first, each in a sentence with its
+  state: hidden for the first hour, lapsed, being handled, given (with until when), or
+  answered privately.
+
 - **A council's measurements and candidates for front ends** (#928 part 2):
   `GET /api/council/reports` gives a list council's daily measurements of the last week in
   sentences ("30 Dec 2026: all 3 members reached the same 4 entries.", one line per

@@ -493,6 +493,10 @@ async def council_candidates(request):
     return _json(await _api(request).council_candidates(request.query.get("group", "")))
 
 
+async def council_claims(request):
+    return _json(await _api(request).council_claims(request.query.get("group", "")))
+
+
 async def publishers(request):
     if request.method == "GET":
         return _json(await _api(request).publishers())
@@ -786,6 +790,7 @@ ROUTES = [
     ("GET", "/api/councils", councils), ("GET", "/api/council/log", council_log),
     ("GET", "/api/council/reports", council_reports),
     ("GET", "/api/council/candidates", council_candidates),
+    ("GET", "/api/council/claims", council_claims),
     ("GET", "/api/publishers", publishers), ("POST", "/api/publishers", publishers),  # 0062 6
     ("POST", "/api/groups/{gid}/settings", group_settings),
     ("GET", "/api/groups/{gid}/emoji", group_emoji), ("POST", "/api/groups/{gid}/emoji", group_emoji),

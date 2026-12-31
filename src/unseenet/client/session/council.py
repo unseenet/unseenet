@@ -413,6 +413,68 @@ class CouncilMixin:
                           for k in members if k in objections}
         return out
 
+    async def council_claims(self, group_id: str, days: int = 30,
+                             now: datetime | None = None) -> list[dict]:
+        """The public claims of the last ``days`` days in the council's claims group,
+        newest first, in people's words: names for a registrar (UN-RFC 0054 section 8),
+        top-level hierarchies for a list council (UN-RFC 0020 section 5.2), each with
+        its state - hidden, lapsed, waiting, given (a certificate by a member came) or
+        answered privately."""
+        from datetime import timedelta
+        from ... import names as nm
+        from ...core import council_words as cw
+        from ...core import hierarchy_claims as hc
+        chain = await self.council_chain(group_id)
+        cur = chain.current
+        if cur is None or not cur.data.get("claims"):
+            return []
+        now = now or datetime.now(timezone.utc)
+        hierarchy = bool(cur.data.get("lists"))
+        posts = [nm.Post(m.message_id, m.subject or "", m.author_key, m.date, m.body)
+                 for m in await self.fetch_group(cur.data["claims"])
+                 if m.readable and m.author_key and m.date]
+        claims = hc.read_claims(posts) if hierarchy else nm.read_public_claims(posts)
+        members = {crypto.key_to_text(k) for m in chain.counted for k in m.keys}
+        certs: dict[str, nm.Certificate] = {}
+        if not hierarchy:
+            for m in await self.fetch_group(group_id):
+                if not (m.readable and m.author_key in members and m.body.lstrip().startswith("{")):
+                    continue
+                try:
+                    c = nm.parse_certificate(m.body)
+                except (nm.NameProblem, ValueError, TypeError, KeyError):
+                    continue
+                if c.claim and c.registrar in members:
+                    certs.setdefault(c.claim, c)
+        who = cw.member_name(cur, self.identity().public_key, self.contact_name)
+        parse = hc.parse_claim if hierarchy else nm.parse_claim
+        out = []
+        for c in claims:
+            if c.date < now - timedelta(days=days):
+                continue
+            body = None
+            if c.claim_body:
+                try:
+                    body = parse(c.claim_body)
+                except nm.NameProblem:
+                    continue
+            cert = certs.get(c.id)
+            if c.revealed is None:
+                state = "lapsed" if nm.lapsed(c, now) else "hidden"
+            elif cert is not None:
+                state = "given"
+            elif not hierarchy and now >= c.date + nm.REVEAL_WITHIN + timedelta(days=1):
+                state = "answered"
+            else:
+                state = "waiting"
+            out.append({"id": c.id, "date": c.date, "state": state, "sender": c.sender,
+                        "action": body.get("action") if body else None,
+                        "name": body.get("name") if body else None,
+                        "expires": cert.expires if cert else None,
+                        "text": cw.claim_text(state, body, c.sender, who, hierarchy=hierarchy,
+                                              expires=cert.expires if cert else None)})
+        return out[::-1]
+
     # --- the council's room (UN-RFC 0054 section 21) ---
     async def council_room_keys(self, room: str, node: str | None = None) -> list[dict]:
         """Every key update and grant a node holds for a council's room, oldest first:

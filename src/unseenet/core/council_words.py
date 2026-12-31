@@ -507,3 +507,44 @@ def candidate_text(c: dict, min_level: int, sponsors_needed: int, who: Who | Non
     lines.append("The replicas check by themselves whether its decisions agree with the "
                  "council's.")
     return lines
+
+
+# --- public claims (UN-RFC 0054 section 8, UN-RFC 0020 section 5.2) ----------------------
+
+NAME_DONE = {"claim": "was given to {who}", "renew": "was renewed for {who}",
+             "transfer": "was moved to {to}", "release": "was released by {who}"}
+NAME_ASKED = {"claim": "{who} asks for the name {name}", "renew": "{who} renews the name {name}",
+              "transfer": "{who} moves the name {name} to {to}",
+              "release": "{who} gives up the name {name}"}
+HIER_ASKED = {"claim": "{who} claims the top-level hierarchy {name}",
+              "renew": "{who} renews the top-level hierarchy {name}",
+              "change": "{who} changes the top-level hierarchy {name}",
+              "release": "{who} gives up the top-level hierarchy {name}"}
+
+
+def claim_text(state: str, claim: dict | None, sender: str, who: Who | None = None, *,
+               hierarchy: bool = False, expires: datetime | None = None) -> str:
+    """One public claim in a sentence. ``state``: ``hidden`` (its reveal has not come,
+    and may not for an hour), ``lapsed``, ``waiting`` (shown, being handled), ``given``
+    (a certificate came), ``answered`` (handled; the replicas answer the claimant
+    privately, and published no certificate)."""
+    who = who or short_key
+    if state == "hidden":
+        return ("Somebody asked for a " + ("top-level hierarchy" if hierarchy else "name") +
+                ". What they asked for stays hidden for at least an hour, so that nobody can "
+                "get in ahead of them.")
+    if state == "lapsed":
+        return "A request was never shown within seven days, and lapsed."
+    claim = claim or {}
+    action, name = claim.get("action", "claim"), claim.get("name", "?")
+    to = who(claim["to"]) if claim.get("to") else "another key"
+    asked = (HIER_ASKED if hierarchy else NAME_ASKED).get(action, "{who} asks about {name}")
+    text = asked.format(who=who(sender), name=name, to=to) + "."
+    if hierarchy:
+        return text + " The result shows in the root list."
+    if state == "given":
+        done = NAME_DONE.get(action, "was decided").format(who=who(sender), to=to)
+        return f"The name {name} {done}" + (f", until {day(expires)}." if expires and action != "release" else ".")
+    if state == "answered":
+        return text + " The replicas answered privately; no certificate was published."
+    return text + " The replicas are handling it."
