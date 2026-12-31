@@ -4,6 +4,7 @@ restart; configured peers in node.toml always win."""
 
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -24,7 +25,8 @@ def test_the_file(tmp_path):
     assert agreed.read(tmp_path) == []
     e = agreed.add(tmp_path, key, ONION, "kvisten")
     assert e["name"] == "kvisten" and e["by"] == "operator" and e["since"]
-    assert (tmp_path / "peers.json").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":                                              # no file modes there
+        assert (tmp_path / "peers.json").stat().st_mode & 0o777 == 0o600
     agreed.add(tmp_path, key, "test:127.0.0.1:9")                    # the same key: changed
     (only,) = agreed.read(tmp_path)
     assert only["address"] == "test:127.0.0.1:9" and only["name"] == agreed.default_name(key)
