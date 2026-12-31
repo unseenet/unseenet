@@ -87,7 +87,7 @@ class ConnectionBase:
                     "UNSEENET 1",
                     f"UNSEENET-MAXSIZE {cfg.max_size}", f"UNSEENET-MINPOW {cfg.min_pow}",
                     "UNSEENET-MINRIPE " + ("-" if cfg.min_ripe is None else str(cfg.min_ripe)),
-                    "UNSEENET-NODEINFO", "UNSEENET-WATCH", "UNSEENET-PEERKEY",
+                    "UNSEENET-NODEINFO", "UNSEENET-WATCH", "UNSEENET-PEERKEY", "UNSEENET-PEERING",
                     "UNSEENET-RECONCILE 1", f"UNSEENET-MANIFESTS {MANIFESTS_MAX}",
                     "UNSEENET-SEALEDBOX2",                       # UN-RFC 0009 section 2.4
                     "XUNMEET",                                   # UN-RFC 0050 section 6

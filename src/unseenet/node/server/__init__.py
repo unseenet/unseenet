@@ -114,6 +114,10 @@ class NodeConfig:
     # #230: send what this node's own readers post to the announced nodes it pulls from -
     # "auto": when no configured peer takes pushes from it; "on"; "off"
     spread: str = "auto"
+    # UN-RFC 0039 (draft, #230): peering agreements - "auto" (answer requests by itself,
+    # at most max_auto_peers agreed peers), "ask" (the operator decides), "off"
+    peering: str = "auto"
+    max_auto_peers: int = 4
     pow_defense: bool = True             # Tor's proof-of-work defence for the onion (UN-RFC 0005)
     pull_interval: float = 3600.0        # seconds between catch-up pulls (UN-RFC 0017)
     honour_blocks: bool = False          # UN-RFC 0018 section 8.2: maintainers' blocks

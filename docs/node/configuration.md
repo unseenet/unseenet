@@ -389,3 +389,29 @@ from by others as soon as its announcement arrives. Agreed peers are still worth
 at once instead of within the hour, and they are kept whatever happens to
 the announcements ([UN-RFC 0055](../spec/un-rfc-0055.md) section 5.5).
 
+
+### Peering agreements
+
+Nodes that found each other can agree to push to each other, both ways,
+without anybody editing `node.toml` ([UN-RFC 0039](../spec/un-rfc-0039.md),
+draft). One node asks over the connection it already authenticates with its
+node key; the other answers, and on "yes" both keep the other in
+`peers.json` in the data directory and start pushing within seconds.
+
+```toml
+[node]
+peering = "auto"      # "auto": answer requests by itself; "ask": you decide; "off"
+max_auto_peers = 4    # at most this many agreed peers, and one per operator
+```
+
+With `peering = "ask"`, requests wait for you:
+
+```bash
+unseenet-node --data /home/unseenet/node-data --pending-peers
+unseenet-node --data /home/unseenet/node-data --approve-peer <key>
+unseenet-node --data /home/unseenet/node-data --decline-peer <key> --reason "not now"
+```
+
+A declined node is answered so for 30 days. `--peers` lists every peer,
+and `--remove-peer <key>` ends an agreement. Peers in `node.toml` always
+win and are never touched.

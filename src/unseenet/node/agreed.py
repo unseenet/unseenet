@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -87,14 +88,28 @@ def default_name(key: str) -> str:
     return "agreed-" + key.partition(":")[2][:8]
 
 
-def write(data_dir: Path, peers: list[dict]) -> None:
-    """Write ``peers.json`` at once (a new file renamed over the old), mode 600."""
+def _raw(data_dir: Path) -> dict:
+    try:
+        data = json.loads(_path(data_dir).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write(data_dir: Path, peers: list[dict], *, pending: dict | None = None,
+          declined: dict | None = None) -> None:
+    """Write ``peers.json`` at once (a new file renamed over the old), mode 600. The
+    requests waiting for the operator and the keys declined are kept unless given."""
+    old = _raw(data_dir)
+    pending = old.get("pending", {}) if pending is None else pending
+    declined = old.get("declined", {}) if declined is None else declined
     path = _path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".peers-", suffix=".json")
     try:
         with os.fdopen(fd, "w") as f:
-            json.dump({"v": 1, "peers": peers}, f, indent=1, sort_keys=True)
+            json.dump({"v": 1, "peers": peers, "pending": pending, "declined": declined},
+                      f, indent=1, sort_keys=True)
             f.write("\n")
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
@@ -122,6 +137,57 @@ def remove(data_dir: Path, key: str) -> bool:
         return False
     write(data_dir, left)
     return True
+
+
+# --- requests from other nodes (UN-RFC 0039, draft) -----------------------------------------
+
+DECLINED_FOR = 30 * 86400      # a declined key is answered 484 this long (section 5)
+
+
+def pending(data_dir: Path) -> dict[str, dict]:
+    """Requests waiting for the operator (``peering = "ask"``): key -> ``{"address",
+    "name", "note", "since"}``."""
+    p = _raw(data_dir).get("pending", {})
+    return p if isinstance(p, dict) else {}
+
+
+def declined(data_dir: Path, now: float | None = None) -> dict[str, dict]:
+    """Keys declined in the last 30 days: key -> ``{"until", "reason"}``."""
+    now = time.time() if now is None else now
+    d = _raw(data_dir).get("declined", {})
+    return {k: v for k, v in (d.items() if isinstance(d, dict) else [])
+            if isinstance(v, dict) and float(v.get("until", 0)) > now}
+
+
+def keep_pending(data_dir: Path, key: str, address: str, name: str = "", note: str = "") -> None:
+    p = pending(data_dir)
+    p[key] = {"address": address, "name": str(name)[:64], "note": str(note)[:200],
+              "since": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    write(data_dir, read(data_dir), pending=p)
+
+
+def approve(data_dir: Path, key: str) -> dict:
+    """The operator agrees to a waiting request: it becomes an agreed peer."""
+    p = pending(data_dir)
+    if key not in p:
+        raise PeersProblem("no request from that key is waiting")
+    req = p.pop(key)
+    entry = check({"key": key, "address": req["address"], "name": req.get("name", ""),
+                   "by": "agreement",
+                   "since": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    peers = [x for x in read(data_dir) if x["key"] != key] + [entry]
+    write(data_dir, peers, pending=p)
+    return entry
+
+
+def decline(data_dir: Path, key: str, reason: str = "", now: float | None = None) -> None:
+    """The operator (or the node) declines a key: answered 484 for 30 days."""
+    now = time.time() if now is None else now
+    p = pending(data_dir)
+    p.pop(key, None)
+    d = declined(data_dir, now)
+    d[key] = {"until": now + DECLINED_FOR, "reason": str(reason)[:200]}
+    write(data_dir, [x for x in read(data_dir) if x["key"] != key], pending=p, declined=d)
 
 
 def as_peer(e: dict) -> PeerConfig:

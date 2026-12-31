@@ -39,6 +39,18 @@ def _spread(path, value) -> str:
     return value
 
 
+def _peering(path, value) -> str:
+    if value not in ("auto", "ask", "off"):
+        sys.exit(f"{path}: peering is \"auto\", \"ask\" or \"off\", not {value!r}")
+    return value
+
+
+def _count(path, name, value, top=64) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= top:
+        sys.exit(f"{path}: {name} is a number from 0 to {top}, not {value!r}")
+    return value
+
+
 def load_node_config(path: Path | None):
     """Read ``node.toml`` into a ``NodeConfig``, checking every section - ``[node]``,
     ``[[peer]]``, ``[limits]``, ``[operator]``, ``[blobs]``, ``[refusals]`` - so a mistake stops the node at
@@ -100,6 +112,8 @@ def load_node_config(path: Path | None):
                       auto_peers=_auto_peers(path, node.get("auto_peers", 3)),
                       welcome_new=bool(node.get("welcome_new", True)),          # #230
                       spread=_spread(path, node.get("spread", "auto")),
+                      peering=_peering(path, node.get("peering", "auto")),
+                      max_auto_peers=_count(path, "max_auto_peers", node.get("max_auto_peers", 4)),
                       pow_defense=bool(node.get("pow_defense", True)),
                       ripen_to=int(node.get("ripen_to", 1)),
                       operator=data.get("operator", {}),
@@ -280,6 +294,8 @@ async def run_node(args) -> None:
     feeders = [asyncio.create_task(Feeder(node, peer, socks_port).run_forever())
                for peer in config.peers]
     from ..node.agreed import Supervisor     # peers.json: agreed peers, live (#230)
+    node.data_dir = data                     # ... and requests to peer (UN-RFC 0039)
+    node.address = f"onion:{onion}" if tor is not None else None
     feeders.append(asyncio.create_task(Supervisor(node, data, socks_port).run_forever()))
     from ..node.pulling import Puller
     feeders += [asyncio.create_task(Puller(node, peer, socks_port).run_forever())
@@ -327,6 +343,22 @@ def _peers_command(args) -> int:
     from ..node import agreed
     data = Path(args.data)
     try:
+        if args.pending_peers:
+            waiting = agreed.pending(data)
+            for key, r in waiting.items():
+                print(f"{key}  {r['address']}  since {r['since'][:16]}" + (f"  \"{r['note']}\"" if r.get("note") else ""))
+            if not waiting:
+                print("No requests wait for you.")
+            return 0
+        if args.approve_peer:
+            e = agreed.approve(data, args.approve_peer.strip())
+            print(f"Agreed: peering with {e['address']}. A running node starts within seconds; "
+                  "the other node learns it the next time it asks.")
+            return 0
+        if args.decline_peer:
+            agreed.decline(data, args.decline_peer.strip(), args.reason)
+            print("Declined. That node is answered so for 30 days.")
+            return 0
         if args.add_peer:
             if not args.peer_key:
                 print("--add-peer needs --peer-key: the node key the peer shows "
@@ -405,10 +437,19 @@ def node_main(argv=None) -> None:
     p.add_argument("--peer-key", metavar="KEY", help="the node key, with --add-peer")
     p.add_argument("--peer-name", metavar="NAME", default="",
                    help="a local name for it, with --add-peer")
+    p.add_argument("--pending-peers", action="store_true",
+                   help="list the requests to peer that wait for you (peering = \"ask\"), and exit")
+    p.add_argument("--approve-peer", metavar="KEY",
+                   help="agree to the waiting request from this node key, and exit; a running "
+                        "node starts peering with it within seconds")
+    p.add_argument("--decline-peer", metavar="KEY",
+                   help="decline the request from this node key (with --reason), and exit; it is "
+                        "not asked again for 30 days")
     p.add_argument("--remove-peer", metavar="KEY",
                    help="stop peering with the agreed peer that has this node key, and exit")
     args = p.parse_args(argv)
-    if args.peers or args.add_peer or args.remove_peer:
+    if args.peers or args.add_peer or args.remove_peer or args.pending_peers or args.approve_peer \
+            or args.decline_peer:
         sys.exit(_peers_command(args))
     if args.sign:
         key_file = Path(args.data) / "node_key.vault"
