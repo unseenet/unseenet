@@ -72,6 +72,11 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Fixed
 
+- **A council's log, read against the project's councils** (#928): the founding period,
+  which every manifest posts again, is shown once (the newest); a counted manifest says
+  "Now in force:", so it is not read as the same news twice after the hearing that passed
+  it; and entries with one rounded `Date` are ordered by their article numbers.
+
 - **A council group you follow keeps its manifest** (#928, #930): its manifest is counted
   from the members' copies and was never kept, so the groups a council you follow keeps
   stayed in the group tree, and its title was unknown offline. Counting the chain now

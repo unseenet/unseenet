@@ -332,7 +332,7 @@ def manifest_change_text(before, after, who: Who | None = None) -> str:
               if getattr(before, k) != getattr(after, k)}
     if not fields and not params:
         return "The council's manifest was renewed; nothing a person sees changed."
-    return _manifest_text({"fields": fields, "council": params}, before.data)
+    return "Now in force: " + _manifest_text({"fields": fields, "council": params}, before.data)
 
 
 def log_kind(subject: str) -> str:
@@ -410,24 +410,32 @@ def log_entries(posts, members: set[str], chain=None, changes: dict[str, str] | 
                 who: Who | None = None) -> list[dict]:
     """The log as a person reads it: every replica posts each entry, so entries with one
     subject are shown once (UN-RFC 0061 section 8), with who posted them; posts by keys
-    that were never members are left out. ``posts`` have ``subject``, ``author_key``,
-    ``date``, ``body`` and ``message_id``. Newest first."""
+    that were never members are left out, and of the founding period only the newest.
+    ``posts`` have ``subject``, ``author_key``, ``date``, ``body``, ``message_id`` and,
+    when known, ``number``. Newest first, by date and then article number."""
     who = who or short_key
     seen: dict[str, dict] = {}
-    for p in sorted(posts, key=lambda p: (p.date, p.message_id)):
+    # ``Date`` is rounded: within one, the article numbers say what came after
+    def order(p):
+        return (p.date, getattr(p, "number", 0) or 0, p.message_id)
+    for p in sorted(posts, key=order):
         if p.author_key not in members or not p.subject:
             continue
         e = seen.get(p.subject)
         if e is None:
             seen[p.subject] = e = {"subject": p.subject, "kind": log_kind(p.subject),
-                                   "date": p.date, "by": [], "message_ids": [],
+                                   "date": p.date, "by": [], "message_ids": [], "_at": order(p),
                                    "text": log_text(p.subject, p.body, chain, changes, who)}
         if p.author_key not in e["by"]:
             e["by"].append(p.author_key)
         e["message_ids"].append(p.message_id)
-    out = sorted(seen.values(), key=lambda e: e["date"], reverse=True)
+    out = sorted(seen.values(), key=lambda e: e["_at"], reverse=True)
+    # the founding period is posted again with every manifest: the newest says it all
+    first = next((e for e in out if e["kind"] == "founding"), None)
+    out = [e for e in out if e["kind"] != "founding" or e is first]
     for e in out:
         e["by_names"] = [who(k) for k in e["by"]]
+        del e["_at"]
     return out
 
 

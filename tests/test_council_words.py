@@ -77,9 +77,10 @@ def test_a_council_in_a_few_sentences():
 
 
 class Post:
-    def __init__(self, n, subject, author, date, body=""):
+    def __init__(self, n, subject, author, date, body="", number=0):
         self.message_id, self.subject, self.author_key, self.date, self.body = \
             f"<{n}@x>", subject, author, date, body
+        self.number = number
 
 
 def test_the_log_once_in_sentences():
@@ -99,23 +100,29 @@ def test_the_log_once_in_sentences():
     closed = "0 objections from ripened keys against 3 active members: the proposal passed.\n"
     posts = ([Post(f"c{k}", "hearing p1 closed", key, later, closed) for k, key in enumerate(keys)]
              + [Post(f"m{k}", "council 2", key, later + timedelta(minutes=k)) for k, key in enumerate(keys)]
-             + [Post("f", "founding 1", keys[0], G), Post("x", "council 2", stranger, later),
+             + [Post("f", "founding 1", keys[0], G), Post("f0", "founding 1", keys[1], G),
+                Post("f2", "founding 2", keys[0], later), Post("x", "council 2", stranger, later),
                 Post("i", f"inactive soon {keys[2]} 2027-01-20", keys[1], later)])
     who = cw.member_name(chain.current, ids[0].public_key)
     entries = cw.log_entries(posts, set(keys), chain,
                              {"p1": "The council takes on the root list."}, who)
     by = {e["subject"]: e for e in entries}
-    assert len(entries) == 4                                   # once each; not the stranger's
+    assert len(entries) == 4             # once each; not the stranger's; the newest founding
     assert by["hearing p1 closed"]["text"] == \
         "A proposal passed with 0 objections: The council takes on the root list."
     assert by["hearing p1 closed"]["by_names"] == ["you", "member 2", "member 3"]
     assert by["council 2"]["text"] == \
-        "The council takes on the root list (the top-level hierarchies)."
+        "Now in force: The council takes on the root list (the top-level hierarchies)."
     assert by["council 2"]["message_ids"] == ["<m0@x>", "<m1@x>", "<m2@x>"]
-    assert by["founding 1"]["text"].startswith("The council is in its founding period until 2 Nov 2029")
+    assert "founding 1" not in by                               # said again in founding 2
+    assert by["founding 2"]["text"].startswith("The council is in its founding period until 2 Nov 2029")
     assert by["inactive soon " + keys[2] + " 2027-01-20"]["text"].startswith(
         "member 3 stops counting as an active member on 2027-01-20")
-    assert entries[-1]["subject"] == "founding 1"               # newest first
+    assert entries[0]["date"] >= entries[-1]["date"]            # newest first
+    # one rounded Date: the article numbers say what came after
+    same = [Post("z1", "hearing p1 closed", keys[0], later, closed, number=10),
+            Post("z2", "council 2", keys[0], later, number=11)]
+    assert [e["subject"] for e in cw.log_entries(same, set(keys), chain)] == ["council 2", "hearing p1 closed"]
     assert cw.log_text("hearing zz open", "", None, {}) == "A hearing opened (proposal zz)."
     assert cw.log_text("fork at 7", "").startswith("Two different council manifests number 7")
     assert cw.log_text("something new", "First line\nmore") == "First line"
