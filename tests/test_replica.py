@@ -463,6 +463,11 @@ async def test_a_proposal_with_a_hearing(net, monkeypatch, tmp_path):
     # one ripened outsider objects: O = 1 is not more than F / 2 = 1 - it passes
     outsider = net.session("outsider")
     await outsider.council_act(group, "object", pid, "Nej tak")
+    (h,) = await a.council_hearings(group, now=net.clock)
+    # who and why (#928); this client has no ripening header for it, so it does not count
+    assert [(o["key"], o["reason"], o["counts"]) for o in h["objectors"]] == \
+        [(outsider.identity().key_text, "Nej tak", False)]
+    assert not h["you_objected"]
     net.clock += timedelta(days=15, hours=1)
     for r in reps:
         await r.run_once()

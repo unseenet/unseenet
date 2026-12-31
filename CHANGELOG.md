@@ -9,6 +9,16 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **A council in people's words** (#928 part 2, local API 4.26): `GET /api/council` gives
+  `summary` (a few sentences: how many members, the founding period, how newcomers join),
+  `keeps` (what the council is for) and a `name` for each member ("you", a contact's
+  name, "member 2"). Each hearing of `GET /api/council/hearings` has `text` (what the
+  proposal changes, in a sentence), `state_text` (where the hearing stands), `extend_at`
+  and `stop_at`, every objection standing with its reason and whether it `counts`, and
+  `can_object` with `why_not` when your key is not ripened enough yet. The sentences are
+  made in the core (`core/council_words.py`), so the GUI, the TUI and
+  `unseenet council hearings` say the same.
+
 - **One membership for all the project's councils** (#943, UN-RFC 0020 section 4.1): a
   replica of the names council is a replica of the list council too, by itself. The list
   council follows the names council's members; a shadow computes the lists as the

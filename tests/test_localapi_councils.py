@@ -47,6 +47,8 @@ async def test_a_council_through_the_api(net):
     assert got["posted"] and "every member" in got["text"]
     shown = await api_b.council(gid)
     assert shown["counts"] is False and shown["missing"] == [b.identity().key_text]
+    assert shown["summary"] == ["Not a council yet: 1 of 2 members have signed.",
+                                "Still to sign: you."]
     assert [m["you"] for m in shown["members"]] == [False, True]
     await api_b.council_post({"group": gid, "action": "sign", "body": body})
     shown = await api_c.council(gid)
@@ -56,6 +58,11 @@ async def test_a_council_through_the_api(net):
     assert not shown["founding"]["you"]
     assert (await api_a.council(gid))["founding"]["you"]
     assert (await api_a.council(gid))["you"] == "full member"
+    # in people's words (#928): the same sentences in every front end
+    assert shown["summary"][0] == "A council of 2: all full members."
+    assert [m["name"] for m in shown["members"]] == ["member 1", "member 2"]
+    assert shown["founding"]["name"] == "member 1" and shown["keeps"].startswith("A group run")
+    assert (await api_a.council(gid))["members"][0]["name"] == "you"
 
     # acting: the session's checks, in plain words
     with pytest.raises(SessionError, match="founder"):
@@ -74,6 +81,36 @@ async def test_a_council_through_the_api(net):
     with pytest.raises(SessionError, match="action is one of"):
         await api_a.council_post({"group": gid, "action": "steal"})
     assert (await api_a.council_hearings(gid)) == {"group": gid, "hearings": []}
+
+
+async def test_hearings_in_words(net, monkeypatch):
+    """A hearing as a person reads it: the change in a sentence, where it stands, who
+    objected and why, and whether your key may object yet (UN-RFC 0061, #928)."""
+    from datetime import datetime, timedelta, timezone
+    a, b, c = net("andreas"), net("bente"), net("carl")
+    gid, body = a.council_genesis("dk.raad", "open", [x.identity().key_text for x in (a, b)])
+    for x in (a, b):
+        await x.council_sign(gid, body)
+    closes = datetime.now(timezone.utc) + timedelta(days=3)
+
+    async def hearings(group, now=None):
+        return [{"id": "p1", "kind": "manifest", "urgent": False, "reason": "billigere",
+                 "change": {"manifest": {"council": {"sponsors": 1}}}, "state": "open",
+                 "objections": 1, "active": 2, "closes": closes, "applies": None,
+                 "objectors": [{"key": b.identity().key_text, "reason": "nej", "date": closes,
+                                "counts": True}],
+                 "you_objected": False}]
+    monkeypatch.setattr(c, "council_hearings", hearings)
+    monkeypatch.setattr(c, "published_level", lambda name=None: 1)
+    (h,) = (await LocalAPI(session=c).council_hearings(gid))["hearings"]
+    assert h["text"] == "A newcomer needs 1 sponsor among the full members."
+    assert h["state_text"].startswith("Open until") and "2 would extend" in h["state_text"]
+    assert (h["extend_at"], h["stop_at"]) == (2, 3)
+    assert h["objectors"][0]["name"] == "member 2" and h["objectors"][0]["reason"] == "nej"
+    assert not h["can_object"] and "level 1" in h["why_not"]
+    monkeypatch.setattr(c, "published_level", lambda name=None: 4)
+    (h,) = (await LocalAPI(session=c).council_hearings(gid))["hearings"]
+    assert h["can_object"] and h["why_not"] == ""
 
 
 def test_the_routes_are_there():

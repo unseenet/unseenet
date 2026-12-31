@@ -413,16 +413,24 @@ async def c_council(app: App, args) -> None:
             emit(args, "\n".join(lines), {"group": args.group, "seq": 0,
                                           "missing": [_short(k) for k in missing]})
         elif what == "hearings":
+            from ..core import council_words as cw
             hs = await s.council_hearings(args.group)
-            lines = [f"{h['id']}  {h['state']:8}  {h['kind']:8}  {h['objections']} objection(s) / "
-                     f"{h['active']} active  closes {h['closes']:%Y-%m-%d}"
-                     + (" (urgent)" if h["urgent"] else "") + f"\n    {h['reason'][:200]}"
+            cur = (await s.council_chain(args.group)).current if hs else None
+            lines = [f"{h['id']}  {cw.change_text(h['change'], cur.data)}\n"
+                     f"    {cw.hearing_text(h['state'], h['objections'], h['active'], h['closes'], h['applies'], h['urgent'], h['kind'])}\n"
+                     f"    Reason: {h['reason'][:200]}"
+                     + "".join(f"\n    Objection by {cw.short_key(o['key'])}"
+                               + ("" if o["counts"] else " (not ripened enough to count)")
+                               + (f": {o['reason'][:200]}" if o["reason"] else "")
+                               for o in h["objectors"])
                      for h in hs] or ["No proposals with a hearing."]
             if any(h["state"] in ("open", "extended") for h in hs):
                 lines += ["", "Object with:  unseenet council object " + args.group + " <id> \"why\""]
             emit(args, "\n".join(lines), {"group": args.group, "hearings": [
                 {**h, "closes": h["closes"].isoformat(),
-                 "applies": h["applies"].isoformat() if h["applies"] else None} for h in hs]})
+                 "applies": h["applies"].isoformat() if h["applies"] else None,
+                 "objectors": [{**o, "date": o["date"].isoformat() if o["date"] else None}
+                               for o in h["objectors"]]} for h in hs]})
         elif what in ("admit", "renounce", "resign", "sponsor", "unsponsor", "object"):
             key = getattr(args, "key", None)
             plain = {"admit": f"Ask the council's replicas to admit {key}. They do it once it "
