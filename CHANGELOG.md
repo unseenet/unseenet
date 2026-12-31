@@ -9,6 +9,11 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **Accepted** by the maintainer, 31 Dec: UN-RFC 0039, peering agreements between nodes
+  (#230) - `282` for a proven key that is not a peer, `XUN-PEERING ASK/DROP/STATUS`,
+  `peering = auto|ask|off`, the pull relation as the trial, one agreed peer per operator
+  and one source from the signed node list, and agreed peers that fade out.
+
 - **Peers without editing node.toml or restarting** (#230): `unseenet-node --add-peer
   <address> --peer-key <key>` keeps a peer in `peers.json` in the data directory, and a
   running node starts feeding and pulling from it within seconds; `--remove-peer <key>`
