@@ -9,6 +9,13 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **Agreed peers that go quiet fade out by themselves** (#230, UN-RFC 0039 section 8):
+  quiet after a day without contact (no longer counted against `max_auto_peers`), asleep
+  after `peer_quiet_days` (7, said once), removed after `peer_remove_days` (30) only when no
+  longer announced, and tried with back-off meanwhile, at most every four hours. An agreed
+  peer whose offers mostly fail the checks is dropped and declined for 30 days. Peers the
+  operator added or configured are never removed.
+
 - **A node asks to peer by itself** (#230, UN-RFC 0039 sections 6-7): the announced
   nodes it pulls from are on trial - each good pull is a day in `trial.json` - and once one
   has `peer_after_days` (3) and carries something in common, the node asks it, at most one

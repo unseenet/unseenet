@@ -119,6 +119,8 @@ class NodeConfig:
     peering: str = "auto"
     max_auto_peers: int = 4
     peer_after_days: int = 3          # ... asking only nodes pulled from well this many days
+    peer_quiet_days: int = 7          # an agreed peer silent this long is asleep (said once)
+    peer_remove_days: int = 30        # ... this long, and no longer announced: removed
     pow_defense: bool = True             # Tor's proof-of-work defence for the onion (UN-RFC 0005)
     pull_interval: float = 3600.0        # seconds between catch-up pulls (UN-RFC 0017)
     honour_blocks: bool = False          # UN-RFC 0018 section 8.2: maintainers' blocks

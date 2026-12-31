@@ -76,6 +76,7 @@ class Puller:
                 try:   # proves it is the node we meant; as a peer we also get articles as stored
                     await authenticate_with_key(client, self.node.key, peer.public_key())
                     known = True
+                    self.node.contact[peer.key] = time.time()   # alive (UN-RFC 0039, 8)
                 except WrongNodeError:
                     raise
                 except PeerAuthError as exc:   # it does not list us: reading is open to anyone

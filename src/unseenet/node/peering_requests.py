@@ -141,8 +141,9 @@ async def answer(node, key: str, raw: bytes) -> tuple[int, str]:
             agreed.keep_pending(data_dir, key, req["address"], note=req.get("note", ""))
             log.info("peering request from %s (%s) waits for the operator", key, req["address"])
         return PENDING, "pending: the operator decides"
+    from .fading import counting
     by_agreement = [e for e in agreed.read(data_dir) if e["by"] == "agreement"]
-    if len(by_agreement) >= node.config.max_auto_peers:
+    if len(counting(node, by_agreement)) >= node.config.max_auto_peers:   # quiet ones do not (8)
         return NOT_TAKING, "not taking: no free place now"
     operator = _operator(node, key) or key        # a node naming none is its own (section 7)
     if any((_operator(node, e["key"]) or e["key"]) == operator for e in by_agreement):
