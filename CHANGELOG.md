@@ -9,6 +9,17 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **A council's measurements and candidates for front ends** (#928 part 2):
+  `GET /api/council/reports` gives a list council's daily measurements of the last week in
+  sentences ("30 Dec 2026: all 3 members reached the same 4 entries.", one line per
+  member with what it missed). `GET /api/council/candidates` gives who wants to join: each
+  shadow with how many of the last 60 settled days it reported, its key's level, its
+  sponsors, whether the founder asked to admit it, and the objections to it, in
+  sentences; and the objections to members (UN-RFC 0054 sections 10, 11, 13.1, 19).
+  `POST /api/council` with `"action": "preview"` shows a draft's manifest in plain words,
+  and whether your copy would count, without posting it - so a front end can show it
+  before you sign.
+
 - **Councils and their log for front ends** (#928 part 2): `GET /api/councils` lists the
   project's councils and the others you know, each with what it keeps, its members,
   whether you are one and how many hearings are open now. `GET /api/council/log` gives the

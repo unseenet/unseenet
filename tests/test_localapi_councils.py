@@ -43,6 +43,12 @@ async def test_a_council_through_the_api(net):
     api_a, api_b, api_c = LocalAPI(session=a), LocalAPI(session=b), LocalAPI(session=c)
     with pytest.raises(NotFound):
         await api_a.council(gid)
+    seen = await api_c.council_post({"group": gid, "action": "preview", "body": body})
+    assert seen["posted"] is None and not seen["ok"] and "not one of its members" in seen["why"]
+    seen = await api_a.council_post({"group": gid, "action": "preview", "body": body})
+    assert seen["ok"] and seen["council"]["summary"][0] == "A council of 2: all full members."
+    with pytest.raises(NotFound):
+        await api_a.council(gid)                          # a preview posts nothing
     got = await api_a.council_post({"group": gid, "action": "sign", "body": body})
     assert got["posted"] and "every member" in got["text"]
     shown = await api_b.council(gid)
@@ -92,6 +98,8 @@ async def test_a_council_through_the_api(net):
     assert isinstance(a.manifest_data(gid).get("council"), dict)
     assert mine and mine[0]["you"] == "full member" and mine[0]["open_hearings"] == 0
     assert (await api_a.council_log(gid)) == {"group": gid, "entries": []}
+    assert (await api_a.council_reports(gid)) == {"group": gid, "days": []}
+    assert (await api_a.council_candidates(gid)) == {"group": gid, "candidates": [], "members": {}}
 
 
 async def test_hearings_in_words(net, monkeypatch):
@@ -141,6 +149,7 @@ async def test_a_council_channel_kept_in_the_vault(net):
 
 def test_the_routes_are_there():
     routes = {(m, p) for m, p, _ in srv.ROUTES}
-    assert {("GET", "/api/councils"), ("GET", "/api/council/log")} <= routes
+    assert {("GET", "/api/councils"), ("GET", "/api/council/log"), ("GET", "/api/council/reports"),
+            ("GET", "/api/council/candidates")} <= routes
     assert {("GET", "/api/council"), ("POST", "/api/council"),
             ("GET", "/api/council/hearings")} <= routes

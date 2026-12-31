@@ -119,3 +119,33 @@ def test_the_log_once_in_sentences():
     assert cw.log_text("hearing zz open", "", None, {}) == "A hearing opened (proposal zz)."
     assert cw.log_text("fork at 7", "").startswith("Two different council manifests number 7")
     assert cw.log_text("something new", "First line\nmore") == "First line"
+
+
+def test_measurements_in_sentences():
+    from datetime import date
+    from unseenet.core import lists as ls
+    n1, n2, n3 = (crypto.Identity.generate().key_text for _ in range(3))
+    d = date(2026, 12, 30)
+    at = datetime(2026, 12, 31, 1, tzinfo=timezone.utc)
+    rs = [ls.Report("ed25519:m1", d, frozenset({n1, n2}), frozenset({n3}), date=at, message_id="<1@x>"),
+          ls.Report("ed25519:m2", d, frozenset({n1, n2}), frozenset({n3}), date=at, message_id="<2@x>")]
+    who = {"ed25519:m1": "member 1", "ed25519:m2": "member 2"}.get
+    (day,) = cw.reports_by_day(rs, who)
+    assert day["text"] == "30 Dec 2026: all 2 members reached the same 2 entries."
+    assert day["members"][0]["text"] == f"member 1 reached 2 of 3 (missed {cw.short_key(n3)})."
+    rs.append(ls.Report("ed25519:m2", d, frozenset({n1}), frozenset({n2, n3}),
+                        date=at + timedelta(hours=1), message_id="<3@x>"))   # its newest counts
+    (day,) = cw.reports_by_day(rs, who)
+    assert "saw it differently: 1 entry was reached by some" in day["text"]
+
+
+def test_a_candidate_in_sentences():
+    c = {"key": "ed25519:s", "reported": 41, "window": 60, "need": 55, "level": 2,
+         "sponsors": ["ed25519:m1"], "founder_asked": True, "objections": [{"key": "x"}]}
+    lines = cw.candidate_text(c, 4, 2, lambda k: {"ed25519:m1": "member 1"}.get(k, "the shadow"),
+                              founding=True)
+    assert lines[0].startswith("the shadow runs a shadow") and "41 of the last 60" in lines[0]
+    assert "The founder asked" in lines[1]
+    assert lines[2] == "Its key is ripened to level 2; the council needs 4."
+    assert lines[3] == "Sponsored by member 1 (1 of 2)."
+    assert lines[4].startswith("1 objection")

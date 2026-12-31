@@ -429,3 +429,81 @@ def log_entries(posts, members: set[str], chain=None, changes: dict[str, str] | 
     for e in out:
         e["by_names"] = [who(k) for k in e["by"]]
     return out
+
+
+# --- the replicas' measurements (UN-RFC 0020 section 7) -----------------------------------
+
+def reports_by_day(reports, who: Who | None = None, days: int = 7) -> list[dict]:
+    """A list council's daily reports as a person reads them, newest day first, at most
+    ``days`` days: for each day a sentence on whether the members saw the same, and one
+    per member. ``reports`` are ``core.lists.Report`` of the council's members; of one
+    member's reports for one day, the newest counts."""
+    who = who or short_key
+    newest: dict[tuple, object] = {}
+    for r in sorted(reports, key=lambda r: (r.date.timestamp() if r.date else 0, r.message_id)):
+        newest[(r.day, r.key)] = r
+    by_day: dict = {}
+    for (d, _), r in newest.items():
+        by_day.setdefault(d, []).append(r)
+    out = []
+    for d in sorted(by_day, reverse=True)[:days]:
+        rs = sorted(by_day[d], key=lambda r: who(r.key))
+        members = []
+        for r in rs:
+            total = len(r.reached) + len(r.missed)
+            text = f"{who(r.key)} reached {len(r.reached)} of {total}"
+            if r.missed:
+                gone = sorted(r.missed)
+                text += " (missed " + _and([short_key(k) for k in gone[:3]]) + \
+                    (f" and {len(gone) - 3} more" if len(gone) > 3 else "") + ")"
+            members.append({"key": r.key, "name": who(r.key), "reached": len(r.reached),
+                            "missed": sorted(r.missed), "text": text + "."})
+        sets = {r.reached for r in rs}
+        when = f"{d.day} {d:%b %Y}"
+        if len(rs) == 1:
+            text = f"{when}: only {who(rs[0].key)} reported."
+        elif len(sets) == 1:
+            text = (f"{when}: all {len(rs)} members reached the same "
+                    f"{_plural(len(rs[0].reached), 'entry', 'entries')}.")
+        else:
+            seen_by_some = set().union(*sets) - set.intersection(*map(set, sets))
+            text = (f"{when}: the members saw it differently: "
+                    f"{_plural(len(seen_by_some), 'entry was', 'entries were')} reached by some "
+                    "and not by others. One member with a bad connection can neither keep a "
+                    "dead entry on the list nor take a live one off.")
+        out.append({"date": d.isoformat(), "text": text, "members": members})
+    return out
+
+
+# --- who wants to join (UN-RFC 0054 sections 10, 11, 13.1, 19) ----------------------------
+
+def candidate_text(c: dict, min_level: int, sponsors_needed: int, who: Who | None = None,
+                   founding: bool = False) -> list[str]:
+    """A shadow that may become a member, in a few sentences. ``c`` has ``key``,
+    ``reported`` (days with a report among the last ``window``), ``window``, ``need``,
+    ``level``, ``sponsors`` (keys), ``founder_asked`` and ``objections``."""
+    who = who or short_key
+    lines = [f"{who(c['key'])} runs a shadow: it repeats the council's work in public. It "
+             f"reported on {c['reported']} of the last {c['window']} settled days; "
+             f"{c['need']} are needed."]
+    if c.get("founder_asked") and founding:
+        lines.append("The founder asked to admit it: then 7 days as a shadow that agrees "
+                     "with the council are enough.")
+    level = c.get("level")
+    if level is None:
+        lines.append(f"Its key's ripening is not known here; the council needs level {min_level}.")
+    elif level < min_level:
+        lines.append(f"Its key is ripened to level {level}; the council needs {min_level}.")
+    if sponsors_needed:
+        got = len(c.get("sponsors") or [])
+        names = _and([who(k) for k in c.get("sponsors") or []])
+        lines.append(f"Sponsored by {names} ({got} of {sponsors_needed})." if got else
+                     f"It needs {_plural(sponsors_needed, 'sponsor')} among the full members.")
+    n = len(c.get("objections") or [])
+    if n:
+        lines.append(f"{_plural(n, 'objection')} - shown so that members who might hold "
+                     "their replica have the reasons in front of them. Objections do not "
+                     "stop anybody by themselves.")
+    lines.append("The replicas check by themselves whether its decisions agree with the "
+                 "council's.")
+    return lines
