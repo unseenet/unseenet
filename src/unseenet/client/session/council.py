@@ -260,13 +260,26 @@ class CouncilMixin:
             except (ArticleError, rp.RipeningError, ValueError, TypeError):
                 level.setdefault(m.author_key, None)
         now = now or datetime.now(timezone.utc)
+        me = self.identity().key_text
         out = []
         for h in pr.hearings(chain, props, items(talk)):
             o = pr.outcome(h, props, level, cur.min_level, now)
+            until = min(now, o.closes)
+            counted = pr.count_objections(h, props, level, cur.min_level, until)
+            every = pr.count_objections(h, props, level, -1, until)   # unripened keys too
+            dates = {i.author: i.date for i in props
+                     if i.subject == f"{pr.OBJECTION} {h.proposal.id}"}
             out.append({"id": h.proposal.id, "kind": h.proposal.kind, "change": h.proposal.change,
                         "reason": h.proposal.reason, "urgent": h.proposal.urgent,
                         "state": o.state, "objections": o.objections, "active": o.active,
-                        "closes": o.closes, "applies": o.applies})
+                        "closes": o.closes, "applies": o.applies,
+                        # every objection standing, and whether its key is ripened
+                        # enough to count (UN-RFC 0061 section 6), oldest first
+                        "objectors": [{"key": k, "reason": r, "date": dates.get(k),
+                                       "counts": k in counted}
+                                      for k, r in sorted(every.items(),
+                                                         key=lambda kv: dates.get(kv[0]) or now)],
+                        "you_objected": me in every})
         return out
 
     # --- the council's room (UN-RFC 0054 section 21) ---

@@ -53,6 +53,26 @@ def council_fields(m, me: bytes, disputed: bool = False) -> dict:
             "max_members": cn.MAX_MEMBERS}
 
 
+def in_words(out: dict, m, me: bytes, session, chain=None) -> dict:
+    """Add what a person reads (#928): ``keeps``, ``summary`` (sentences) and each
+    member's ``name`` - "you", a contact's name or "member N"."""
+    from ....core import council_words as cw
+    who = cw.member_name(m, me, getattr(session, "contact_name", None))
+    for x in out["members"]:
+        x["name"] = who(x["key"])
+    if out.get("founding"):
+        out["founding"]["name"] = who(out["founding"]["founder"])
+    out["keeps"] = cw.keeps_text(m.data)
+    if out.get("counts") is False:
+        out["summary"] = cw.genesis_summary(m, [crypto.key_from_text(k) for k in out["missing"]],
+                                            who)
+    else:
+        out["summary"] = cw.summary(m, me, datetime.now(timezone.utc), who,
+                                    disputed=out.get("disputed", False),
+                                    fork_seq=getattr(chain, "fork_seq", None))
+    return out
+
+
 class Councils:
     async def council(self, gid: str) -> dict:
         """``GET /api/council?group=``: the current manifest in plain fields, ``counts``
@@ -67,7 +87,8 @@ class Councils:
         chain = count_chain(gid, copies)
         me = s.identity().public_key
         if chain.current is not None:
-            return council_fields(chain.current, me, chain.disputed)
+            return in_words(council_fields(chain.current, me, chain.disputed), chain.current,
+                            me, s, chain)
         for _, body in copies:
             try:
                 m = CouncilManifest.from_body(gid, body)
@@ -79,16 +100,39 @@ class Councils:
             out = council_fields(m, me)
             out.update(counts=False, missing=[crypto.key_to_text(k) for k in m.keys
                                               if k not in signed])
-            return out
+            return in_words(out, m, me, s)
         raise NotFound("no council manifest for that group on your nodes")
 
     async def council_hearings(self, gid: str) -> dict:
         """``GET /api/council/hearings?group=``: the council's proposals that count, with
         their state and objections so far (UN-RFC 0061), newest last."""
+        from ....core import council_words as cw
         s = self._ready()
         hs = await s.council_hearings(gid)
-        return {"group": gid, "hearings": [
-            {**h, "closes": _iso(h["closes"]), "applies": _iso(h["applies"])} for h in hs]}
+        if not hs:
+            return {"group": gid, "hearings": []}
+        cur = (await s.council_chain(gid)).current
+        me = s.identity().public_key
+        who = cw.member_name(cur, me, getattr(s, "contact_name", None))
+        level = s.published_level()
+        can = (True, "") if (level or 0) >= cur.min_level else (
+            False, f"Your key is ripened to level {level or 0}; objections count from level "
+                   f"{cur.min_level}. Let it ripen first.")
+        out = []
+        for h in hs:
+            open_ = h["state"] in ("open", "extended")
+            out.append({**h, "closes": _iso(h["closes"]), "applies": _iso(h["applies"]),
+                        "text": cw.change_text(h["change"], cur.data),
+                        "state_text": cw.hearing_text(h["state"], h["objections"], h["active"],
+                                                      h["closes"], h["applies"], h["urgent"],
+                                                      h["kind"]),
+                        "extend_at": None if h["urgent"] else cw.extend_at(h["active"]),
+                        "stop_at": cw.stop_at(h["active"]),
+                        "objectors": [{**o, "name": who(o["key"]), "date": _iso(o["date"])}
+                                      for o in h["objectors"]],
+                        "can_object": open_ and can[0],
+                        "why_not": "" if not open_ else can[1]})
+        return {"group": gid, "hearings": out}
 
     async def council_post(self, body: dict) -> dict:
         """``POST /api/council`` ``{"group", "action", ...}``:

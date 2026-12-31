@@ -1,0 +1,293 @@
+"""A council in people's words (UN-RFC 0054, 0020, 0061; unseenet#928 part 2).
+
+A council's groups carry JSON for its replicas: manifests, proposals, objections, log
+entries. A person wants a sentence: "The council takes on the gateway directory", "Open
+until 14 Jan 2027; 2 objections would extend it". These are made here, once, so that
+every front end (the GUI, the TUI, the command line) says the same.
+
+Belongs here: one sentence for a proposal's change, for a hearing's state, and a few for
+a council itself. Pure functions over what the caller read; ``who`` turns a key into a
+name the person knows (a contact, "member 2"), and is the caller's.
+
+Not here: counting (``core/council.py``, ``core/proposals.py``), reading and posting
+(``client/session/council.py``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime
+
+from . import crypto
+
+Who = Callable[[str], str]
+
+# what each list holds, for a person (UN-RFC 0020 sections 6, 6.8, 10)
+LIST_NAMES = {"nodes": "the node list (the nodes clients start from)",
+              "root": "the root list (the top-level hierarchies)",
+              "entrances": "the entrance list (web entrances to the network)",
+              "scribes": "the scribe list (servers that keep releases and their source)",
+              "sources": "the sources list (where releases are fetched from)"}
+LIST_SHORT = {"nodes": "the node list", "root": "the root list",
+              "entrances": "the entrance list", "scribes": "the scribe list",
+              "sources": "the sources list"}
+# the list rules a council may change (UN-RFC 0020 section 6.6, core/lists.py PARAMS)
+PARAM_WORDS = {"announce_days": "an announcement is current for {} days",
+               "window_days": "nodes are judged over the last {} days",
+               "need_days": "a node must be reached on {} of those days",
+               "grace_days": "a listed entry leaves after {} days down",
+               "import_days": "an imported entry stays {} days without meeting the rules",
+               "max_per_operator": "one operator may have {} entries (0: no limit)",
+               "entrance_days": "a new entrance needs {} good days",
+               "release_days": "an entrance must serve a new release within {} days"}
+GROUP_FIELDS = {"proposals": "proposals", "talk": "talk", "log": "log", "room": "room",
+                "claims": "claims", "reports": "reports"}
+
+
+def short_key(key: str) -> str:
+    """``ed25519:b3xthdhc…``: enough to tell keys apart, short enough for a sentence."""
+    head, _, rest = key.partition(":")
+    return f"{head}:{rest[:8]}…" if rest else key
+
+
+def day(t: datetime | None) -> str:
+    """``2 Nov 2029``."""
+    return "" if t is None else f"{t.day} {t:%b %Y}"
+
+
+def moment(t: datetime | None) -> str:
+    """``14 Jan 2027, 17:10 UTC``."""
+    return "" if t is None else f"{day(t)}, {t:%H:%M} UTC"
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def _and(items: list[str]) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# --- what a proposal changes (UN-RFC 0061 section 4) --------------------------------------
+
+def change_text(change: dict, current: dict | None = None) -> str:
+    """One sentence, or a few joined, for a proposal's ``change``. ``current`` is the
+    council manifest's data as it is, so that only what is new is named."""
+    try:
+        (kind, arg), = change.items()
+    except (AttributeError, ValueError):
+        return "A change this client cannot describe; see the proposal itself."
+    if kind == "manifest" and isinstance(arg, dict):
+        return _manifest_text(arg, current or {})
+    if kind == "list" and isinstance(arg, dict):
+        return _list_text(arg)
+    if kind in ("endorse", "retire") and isinstance(arg, dict):
+        group = arg.get("group") or arg.get("name") or "a group"
+        return (f"The council endorses {group} in the hierarchy it maintains." if kind == "endorse"
+                else f"The council retires {group} from the hierarchy it maintains.")
+    if kind == "rfc" and isinstance(arg, dict):
+        number = arg.get("number") or arg.get("rfc")
+        what = {"publish": "publishes", "replace": "replaces", "obsolete": "obsoletes"}
+        verb = next((v for k, v in what.items() if k in arg), "changes")
+        return f"The council {verb} UN-RFC {number}." if number else \
+            "The council changes the UN-RFC series."
+    return "A change this client cannot describe; see the proposal itself."
+
+
+def _manifest_text(m: dict, cur: dict) -> str:
+    fields = m.get("fields") or {}
+    params = m.get("council") or {}
+    out = []
+    lists = fields.get("lists")
+    if isinstance(lists, dict):
+        old = cur.get("lists") or {}
+        new = [k for k in lists if k not in old]
+        gone = [k for k in old if k not in lists]
+        if new:
+            out.append("The council takes on " + _and([LIST_NAMES.get(k, f"the {k} list")
+                                                       for k in new]) + ".")
+        if gone:
+            out.append("The council gives up " + _and([LIST_SHORT.get(k, f"the {k} list")
+                                                      for k in gone]) + ".")
+        if not new and not gone and lists != old:
+            out.append("The council moves one of its lists to another group.")
+    announce = fields.get("announce")
+    if isinstance(announce, dict):
+        old = cur.get("announce") or {}
+        for k in announce:
+            if k in old:
+                continue
+            out.append("The council keeps the gateway directory, where gateways announce "
+                       "themselves." if k == "gateways" else
+                       f"The council keeps the group where {k} announce themselves.")
+    if "title" in fields:
+        out.append(f"The council's title becomes \"{fields['title']}\".")
+    if "posters" in fields:
+        out.append("Who may post in the council group changes.")
+    if isinstance(fields.get("min_software"), dict):
+        need = _and([f"{k} {v}" for k, v in sorted(fields["min_software"].items())])
+        out.append(f"Servers older than {need} are no longer listed." if need else
+                   "No software version is too old to be listed any more.")
+    if isinstance(fields.get("publishers"), list) and "lists" not in fields:
+        out.append(f"The council keeps the releases of "
+                   f"{_plural(len(fields['publishers']), 'publisher')}.")
+    for k, label in GROUP_FIELDS.items():
+        if k in fields:
+            out.append(f"The council's {label} group changes.")
+    if "min_level" in params:
+        out.append(f"Keys must be ripened to level {params['min_level']} to join the "
+                   "council or object.")
+    if "sponsors" in params:
+        n = params["sponsors"]
+        out.append("Anybody may join without a sponsor." if n == 0 else
+                   f"A newcomer needs {_plural(n, 'sponsor')} among the full members.")
+    if "max_probation" in params:
+        out.append(f"At most {params['max_probation']} members on probation at a time.")
+    if "until" in params:
+        out.append(f"The founding period is extended to {params['until'][:10]}.")
+    if not out:
+        known = set(LIST_NAMES) | {"lists", "announce", "title", "posters", "min_software",
+                                   "publishers", "imports", *GROUP_FIELDS}
+        rest = sorted(set(fields) - known)
+        out.append("The council changes " + _and(rest) + "." if rest else
+                   "The council changes a detail of its manifest.")
+    return " ".join(out)
+
+
+def _list_text(c: dict) -> str:
+    try:
+        (op, arg), = c.items()
+    except ValueError:
+        return "A decision on one of the council's lists."
+    if op in ("remove", "restore") and isinstance(arg, dict):
+        where = LIST_SHORT.get(arg.get("list"), "a list")
+        entry = arg.get("entry", "")
+        entry = short_key(entry) if entry.startswith("ed25519:") else entry
+        return f"Take {entry} off {where}." if op == "remove" else f"Put {entry} back on {where}."
+    if op == "reserve":
+        return f"Reserve the top-level name \"{arg}\", so that nobody can claim it."
+    if op == "unreserve":
+        return f"The top-level name \"{arg}\" may be claimed again."
+    if op == "set" and isinstance(arg, dict):
+        rules = [PARAM_WORDS.get(k, k + ": {}").format(v) for k, v in sorted(arg.items())]
+        return "New list rules: " + _and(rules) + "."
+    if op == "sources" and isinstance(arg, dict):
+        from urllib.parse import urlsplit
+        hosts = list(dict.fromkeys(urlsplit(u).hostname or u
+                                   for u in (arg.get("files") or []) + (arg.get("index") or [])))
+        return "Releases are fetched from " + _and(hosts) + "." if hosts else \
+            "The places releases are fetched from change."
+    return "A decision on one of the council's lists."
+
+
+# --- a hearing (UN-RFC 0061 sections 5-7) -------------------------------------------------
+
+def extend_at(active: int) -> int:
+    """How many objections extend a hearing: more than half the active members."""
+    return active // 2 + 1
+
+
+def stop_at(active: int) -> int:
+    """How many objections stop a proposal: more than the active members."""
+    return active + 1
+
+
+def hearing_text(state: str, objections: int, active: int, closes: datetime,
+                 applies: datetime | None, urgent: bool = False, kind: str = "manifest",
+                 applied_kinds: tuple[str, ...] = ("manifest", "list")) -> str:
+    """Where a hearing stands, in a sentence or two."""
+    got = _plural(objections, "objection")
+    if state == "open":
+        if urgent:
+            return (f"Urgent: open until {moment(closes)}. {got} so far; "
+                    f"{stop_at(active)} would stop it.")
+        return (f"Open until {moment(closes)}. {got} so far; {extend_at(active)} would "
+                f"extend the hearing, {stop_at(active)} would stop it.")
+    if state == "extended":
+        return (f"Extended to {moment(closes)} because of the objections. {got} so far; "
+                f"{stop_at(active)} would stop it.")
+    if state == "failed":
+        return f"Stopped: {got} when the hearing closed on {day(closes)}."
+    if state == "passed":
+        text = f"Passed on {day(closes)} with {got}."
+        if kind not in applied_kinds:
+            return text + " This software cannot apply such a change yet."
+        return text + (f" It applies from {day(applies)}." if applies else "")
+    return state
+
+
+# --- a council ----------------------------------------------------------------------------
+
+def keeps_text(data: dict) -> str:
+    """What a council is for, from its manifest's fields."""
+    lists = data.get("lists")
+    if isinstance(lists, dict):
+        names = [LIST_SHORT.get(k, f"the {k} list") for k in lists]
+        if isinstance(data.get("announce"), dict) and "gateways" in data["announce"]:
+            names.append("the gateway directory")
+        return "Keeps the network's shared lists: " + _and(names) + "."
+    if data.get("claims"):
+        return "Gives out names by public rules: who gets which name, and for how long."
+    return "A group run by a council of members instead of one owner."
+
+
+def summary(m, me: bytes, now: datetime, who: Who | None = None, *,
+            disputed: bool = False, fork_seq: int | None = None) -> list[str]:
+    """A counted council manifest in a few sentences for a person (UN-RFC 0054 sections
+    3, 19, 22)."""
+    who = who or short_key
+    full, probation = len(m.full), len(m.members) - len(m.full)
+    lines = []
+    if disputed:
+        lines.append(f"Disputed: two different manifests number {fork_seq or '?'} both count, "
+                     "so keys are stolen or misused. Nothing new is applied.")
+    lines.append(f"A council of {len(m.members)}: " +
+                 ("all full members." if not probation else
+                  f"{full} full, {probation} on probation."))
+    you = m.member(me)
+    if you is not None:
+        lines.append("You are a full member." if you.full else "You are a member on probation.")
+    f = m.founding
+    if f is not None:
+        founder = who(crypto.key_to_text(f.founder))
+        if f.renounced:
+            lines.append(f"The founder ({founder}) gave up the founding period.")
+        elif m.founding_lasts(now):
+            missing = max(0, f.size - full)
+            lines.append(f"In its founding period until {day(f.until)}, or until it has "
+                         f"{f.size} full members ({missing} to go). Founder: {founder}.")
+            lines.append("Until others join, every seat may be run by the founder.")
+        else:
+            lines.append("Its founding period is over.")
+    sponsors = ("no sponsor" if not m.sponsors else _plural(m.sponsors, "sponsor"))
+    lines.append(f"Anybody can ask to join by running a shadow with a key ripened to level "
+                 f"{m.min_level}; it needs {sponsors}.")
+    return lines
+
+
+def genesis_summary(m, missing: list[bytes], who: Who | None = None) -> list[str]:
+    """A genesis that does not count yet: who still has to sign."""
+    who = who or short_key
+    signed = len(m.members) - len(missing)
+    return [f"Not a council yet: {signed} of {len(m.members)} members have signed.",
+            "Still to sign: " + _and([who(crypto.key_to_text(k)) for k in missing]) + "."]
+
+
+def member_name(m, me: bytes, contact: Callable[[str], str | None] | None = None) -> Who:
+    """``who`` for a council: you, a contact's name, "member N" in the manifest's
+    order, or a short key."""
+    order = {crypto.key_to_text(x.key): i + 1 for i, x in enumerate(m.members)}
+    mine = crypto.key_to_text(me)
+
+    def who(key: str) -> str:
+        if key == mine:
+            return "you"
+        name = contact(key) if contact else None
+        if name:
+            return name
+        if key in order:
+            return f"member {order[key]}"
+        return short_key(key)
+    return who
