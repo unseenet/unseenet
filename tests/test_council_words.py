@@ -74,3 +74,48 @@ def test_a_council_in_a_few_sentences():
     assert cw.summary(m, me, G, who, disputed=True, fork_seq=4)[0].startswith("Disputed")
     assert cw.genesis_summary(m, [ids[2].public_key], who) == \
         ["Not a council yet: 2 of 3 members have signed.", "Still to sign: member 3."]
+
+
+class Post:
+    def __init__(self, n, subject, author, date, body=""):
+        self.message_id, self.subject, self.author_key, self.date, self.body = \
+            f"<{n}@x>", subject, author, date, body
+
+
+def test_the_log_once_in_sentences():
+    ids = [crypto.Identity.generate() for _ in range(3)]
+    members = [cn.Member(i.public_key, G, True) for i in ids]
+    founding = cn.Founding(ids[0].public_key, G.replace(year=2029), 9, 2, False)
+    first = cn.council_body("unseenet.lists", "channel", seq=1, date=G, members=members,
+                            founding=founding, fields={"lists": LISTS})
+    gid = cn.make_council_group_id("unseenet.lists", first)
+    m1 = cn.CouncilManifest.from_body(gid, first)
+    later = G + timedelta(days=15)
+    second = cn.next_body(m1, date=later, lists={**LISTS, "root": "r"})
+    chain = cn.count_chain(gid, [(i.public_key, b) for i in ids for b in (first, second)])
+    assert len(chain.counted) == 2
+    keys = [i.key_text for i in ids]
+    stranger = crypto.Identity.generate().key_text
+    closed = "0 objections from ripened keys against 3 active members: the proposal passed.\n"
+    posts = ([Post(f"c{k}", "hearing p1 closed", key, later, closed) for k, key in enumerate(keys)]
+             + [Post(f"m{k}", "council 2", key, later + timedelta(minutes=k)) for k, key in enumerate(keys)]
+             + [Post("f", "founding 1", keys[0], G), Post("x", "council 2", stranger, later),
+                Post("i", f"inactive soon {keys[2]} 2027-01-20", keys[1], later)])
+    who = cw.member_name(chain.current, ids[0].public_key)
+    entries = cw.log_entries(posts, set(keys), chain,
+                             {"p1": "The council takes on the root list."}, who)
+    by = {e["subject"]: e for e in entries}
+    assert len(entries) == 4                                   # once each; not the stranger's
+    assert by["hearing p1 closed"]["text"] == \
+        "A proposal passed with 0 objections: The council takes on the root list."
+    assert by["hearing p1 closed"]["by_names"] == ["you", "member 2", "member 3"]
+    assert by["council 2"]["text"] == \
+        "The council takes on the root list (the top-level hierarchies)."
+    assert by["council 2"]["message_ids"] == ["<m0@x>", "<m1@x>", "<m2@x>"]
+    assert by["founding 1"]["text"].startswith("The council is in its founding period until 2 Nov 2029")
+    assert by["inactive soon " + keys[2] + " 2027-01-20"]["text"].startswith(
+        "member 3 stops counting as an active member on 2027-01-20")
+    assert entries[-1]["subject"] == "founding 1"               # newest first
+    assert cw.log_text("hearing zz open", "", None, {}) == "A hearing opened (proposal zz)."
+    assert cw.log_text("fork at 7", "").startswith("Two different council manifests number 7")
+    assert cw.log_text("something new", "First line\nmore") == "First line"

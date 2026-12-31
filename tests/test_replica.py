@@ -477,6 +477,14 @@ async def test_a_proposal_with_a_hearing(net, monkeypatch, tmp_path):
     assert {f"hearing {pid} closed", "council 2"} <= subjects
     assert "passed" in next(m.body for m in await a.fetch_group(logbook)
                             if m.subject == f"hearing {pid} closed")
+    # the log as a person reads it (#928): each entry once, in a sentence, by whom
+    entries = {e["subject"]: e for e in await a.council_log(group)}
+    closed = entries[f"hearing {pid} closed"]
+    assert closed["text"] == ("A proposal passed with 1 objection: Keys must be ripened to "
+                              "level 3 to join the council or object.")
+    assert len(closed["by"]) == 3 and closed["by_names"][0] in ("you", "member 2", "member 3")
+    assert entries["council 2"]["text"] == \
+        "Keys must be ripened to level 3 to join the council or object."
 
     # a second proposal meets three objections: more than the 2 active members - it fails.
     # It is made from the council as it is now (manifest 2): one made from an older

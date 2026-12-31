@@ -81,6 +81,17 @@ async def test_a_council_through_the_api(net):
     with pytest.raises(SessionError, match="action is one of"):
         await api_a.council_post({"group": gid, "action": "steal"})
     assert (await api_a.council_hearings(gid)) == {"group": gid, "hearings": []}
+    # the list of councils: the project's first, then those you know (#928)
+    a.subscribe(gid)
+    await a.fetch_group(gid)
+    listed = (await api_a.councils())["councils"]
+    assert [c["project"] for c in listed[:2]] == [True, True]
+    assert listed[0]["counts"] is False and listed[0]["keeps"] == "Not on your nodes yet."
+    mine = [c for c in listed if c["group"] == gid]
+    # the vault keeps the counted manifest: a member may post, others are told why not
+    assert isinstance(a.manifest_data(gid).get("council"), dict)
+    assert mine and mine[0]["you"] == "full member" and mine[0]["open_hearings"] == 0
+    assert (await api_a.council_log(gid)) == {"group": gid, "entries": []}
 
 
 async def test_hearings_in_words(net, monkeypatch):
@@ -94,7 +105,7 @@ async def test_hearings_in_words(net, monkeypatch):
     closes = datetime.now(timezone.utc) + timedelta(days=3)
 
     async def hearings(group, now=None):
-        return [{"id": "p1", "kind": "manifest", "urgent": False, "reason": "billigere",
+        return [{"id": "p1", "kind": "manifest", "urgent": False, "reason": "billigere", "seq": 1,
                  "change": {"manifest": {"council": {"sponsors": 1}}}, "state": "open",
                  "objections": 1, "active": 2, "closes": closes, "applies": None,
                  "objectors": [{"key": b.identity().key_text, "reason": "nej", "date": closes,
@@ -113,7 +124,23 @@ async def test_hearings_in_words(net, monkeypatch):
     assert h["can_object"] and h["why_not"] == ""
 
 
+async def test_a_council_channel_kept_in_the_vault(net):
+    """The counted manifest of a council group you know is kept (#928, #930): its members
+    may post in its channel (UN-RFC 0054 section 6), others are told why not."""
+    a, b, c = net("andreas"), net("bente"), net("carl")
+    gid, body = a.council_genesis("dk.kanal", "channel", [x.identity().key_text for x in (a, b)])
+    for x in (a, b):
+        await x.council_sign(gid, body)
+    for x in (a, c):
+        x.subscribe(gid)
+        await x.council_chain(gid)
+        assert isinstance(x.manifest_data(gid).get("council"), dict)
+    assert a.write_permission(gid).allowed
+    assert not c.write_permission(gid).allowed
+
+
 def test_the_routes_are_there():
     routes = {(m, p) for m, p, _ in srv.ROUTES}
+    assert {("GET", "/api/councils"), ("GET", "/api/council/log")} <= routes
     assert {("GET", "/api/council"), ("POST", "/api/council"),
             ("GET", "/api/council/hearings")} <= routes

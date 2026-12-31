@@ -9,6 +9,13 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **Councils and their log for front ends** (#928 part 2): `GET /api/councils` lists the
+  project's councils and the others you know, each with what it keeps, its members,
+  whether you are one and how many hearings are open now. `GET /api/council/log` gives the
+  log as a person reads it: each entry once, though every replica posts it, in a sentence
+  ("A proposal passed with 0 objections: The council takes on the sources list ..."),
+  with the members whose replicas posted it and the articles' Message-IDs.
+
 - **A council in people's words** (#928 part 2, local API 4.26): `GET /api/council` gives
   `summary` (a few sentences: how many members, the founding period, how newcomers join),
   `keeps` (what the council is for) and a `name` for each member ("you", a contact's
@@ -41,6 +48,12 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
   still have a box of its own.
 
 ### Fixed
+
+- **A council group you follow keeps its manifest** (#928, #930): its manifest is counted
+  from the members' copies and was never kept, so the groups a council you follow keeps
+  stayed in the group tree, and its title was unknown offline. Counting the chain now
+  keeps the current manifest for a group the vault knows. A passed proposal is
+  described against the manifest it was proposed on, not the one it made.
 
 - **0.7 servers and sticks take a release signed with two keys** (#822): they read only the
   last signature in `SHA256SUMS.txt.sig` and know only the project key, so a reserve key's

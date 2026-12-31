@@ -3,7 +3,8 @@ and what a person posts in one - their copy of a manifest, and the founder's, a 
 or anybody's acts. The same as ``unseenet council show|hearings|sign|admit|renounce|
 resign|sponsor|unsponsor|object`` (#841, #578).
 
-Belongs here: ``GET /api/council``, ``GET /api/council/hearings``, ``POST /api/council``.
+Belongs here: ``GET /api/councils``, ``GET /api/council``, ``GET /api/council/hearings``,
+``GET /api/council/log``, ``POST /api/council``.
 The rules are the session's (``Session.council_*``) and the core's (``core/council.py``).
 
 Part of ``LocalAPI`` (see __init__.py)."""
@@ -111,7 +112,8 @@ class Councils:
         hs = await s.council_hearings(gid)
         if not hs:
             return {"group": gid, "hearings": []}
-        cur = (await s.council_chain(gid)).current
+        chain = await s.council_chain(gid)
+        cur = chain.current
         me = s.identity().public_key
         who = cw.member_name(cur, me, getattr(s, "contact_name", None))
         level = s.published_level()
@@ -122,7 +124,7 @@ class Councils:
         for h in hs:
             open_ = h["state"] in ("open", "extended")
             out.append({**h, "closes": _iso(h["closes"]), "applies": _iso(h["applies"]),
-                        "text": cw.change_text(h["change"], cur.data),
+                        "text": cw.change_text(h["change"], cw.proposed_on(chain, h["seq"])),
                         "state_text": cw.hearing_text(h["state"], h["objections"], h["active"],
                                                       h["closes"], h["applies"], h["urgent"],
                                                       h["kind"]),
@@ -133,6 +135,54 @@ class Councils:
                         "can_object": open_ and can[0],
                         "why_not": "" if not open_ else can[1]})
         return {"group": gid, "hearings": out}
+
+    async def councils(self) -> dict:
+        """``GET /api/councils``: the councils this client relies on and those it knows,
+        each in a line - what it keeps, how many members, whether you are one, and how
+        many hearings are open now, so a front end can show where something waits for
+        people (UN-RFC 0061 section 5). ``counts`` false when no node of yours holds a
+        manifest that counts yet; the project's councils are ``project``."""
+        from ....core import council_words as cw
+        from ....known_nodes import LISTS_COUNCIL, NAMES_COUNCIL
+        s = self._ready()
+        me = s.identity().public_key
+        out = []
+        for gid in s.known_councils():
+            entry = {"group": gid, "name": gid.partition("@")[0],
+                     "project": gid in (NAMES_COUNCIL, LISTS_COUNCIL), "counts": False}
+            try:
+                chain = await s.council_chain(gid)
+            except SessionError:
+                chain = None
+            cur = chain.current if chain else None
+            if cur is None:
+                entry["keeps"] = "Not on your nodes yet."
+                out.append(entry)
+                continue
+            try:
+                hs = await s.council_hearings(gid)
+            except SessionError:
+                hs = []
+            you = cur.member(me)
+            entry.update(counts=True, title=cur.data.get("title", ""), keeps=cw.keeps_text(cur.data),
+                         members=len(cur.members), full=len(cur.full), disputed=chain.disputed,
+                         you=None if you is None else ("full member" if you.full
+                                                       else "member on probation"),
+                         open_hearings=sum(h["state"] in ("open", "extended") for h in hs),
+                         talk=cur.data.get("talk"))
+            out.append(entry)
+        return {"councils": out}
+
+    async def council_log(self, gid: str) -> dict:
+        """``GET /api/council/log?group=``: what the council's replicas did, newest first,
+        each entry once in a sentence (``text``), with ``kind``, ``date``, the members
+        whose replicas posted it (``by``, ``by_names``) and their ``message_ids``, so the
+        articles themselves are one step away (UN-RFC 0061 section 8)."""
+        s = self._ready()
+        if not gid:
+            raise SessionError("which council? (group)")
+        entries = await s.council_log(gid)
+        return {"group": gid, "entries": [{**e, "date": _iso(e["date"])} for e in entries]}
 
     async def council_post(self, body: dict) -> dict:
         """``POST /api/council`` ``{"group", "action", ...}``:
