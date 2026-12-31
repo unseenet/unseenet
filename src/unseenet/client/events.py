@@ -86,6 +86,7 @@ class DefaultNodeChanged(Event):
     address: str
     previous: str | None = None
     reason: str = "fallback"
+    text: str = ""                  # in people's words, by name, for a front end to show
     name = "default-node-changed"
 
 

@@ -85,3 +85,16 @@ async def test_a_peer_gets_only_what_it_carries():
     assert a.store.due("b") == []                               # nothing left in the queue
     assert [g[0].split("@")[0] for g in b.store.groups()] == ["alt.test"]
     server_b.close()
+
+
+def test_what_a_node_carries_in_words():
+    """#863: a node's own word in a sentence, the same in every client."""
+    from unseenet.core import carrying as ca
+    assert ca.carries_text(None) == "Every group (it does not say otherwise)."
+    assert ca.carries_text({"groups": ["*"], "files": True, "sites": True}) == \
+        "Every group; pictures and files too; sites too."
+    assert ca.carries_text({"groups": ["alt.*", "dk.*", "!dk.politik.*"], "new": False}) == \
+        "alt.* and dk.*, except dk.politik.*; no pictures or files; no new groups."
+    assert ca.carries_text({"groups": "bad pattern"}).startswith("Only the network's own groups")
+    assert ca.coverage_text(0, 0) == "No announced node says it carries this group."
+    assert ca.coverage_text(1, 0) == "Carried by 1 announced node, none checked yet."

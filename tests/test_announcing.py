@@ -136,6 +136,14 @@ async def test_a_client_reads_checks_and_counts_announced_nodes(tmp_path, announ
     assert await s.check_announced(found["liar"]["key"]) is False
     assert s.carrying_nodes("alt.test@abcdefghijklmnop")["checked"] == 1
     assert s.carrying_nodes("dk.snak@abcdefghijklmnop")["nodes"] == 1      # the liar says *
+    # in people's words, the same in every client (#863)
+    found = {e["name"]: e for e in s.announced_nodes()}
+    assert found["kvisten"]["carries_text"] == "alt.*; no pictures or files."
+    assert found["kvisten"]["checked_text"].startswith("Checked:")
+    assert found["liar"]["checked_text"].startswith("Wrong key:")
+    assert found["kvisten"]["yours"] is True and found["liar"]["yours"] is True   # same address
+    assert s.carrying_nodes("alt.test@abcdefghijklmnop")["text"] == \
+        "Carried by 2 announced nodes, 1 of them checked."
     info = await s.node_info(addr)
     assert info["carried"] == {"groups": ["alt.*"]} and isinstance(info["carries"], int)
     await s.close()
