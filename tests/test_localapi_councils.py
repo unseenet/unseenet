@@ -100,6 +100,7 @@ async def test_a_council_through_the_api(net):
     assert (await api_a.council_log(gid)) == {"group": gid, "entries": []}
     assert (await api_a.council_reports(gid)) == {"group": gid, "days": []}
     assert (await api_a.council_candidates(gid)) == {"group": gid, "candidates": [], "members": {}}
+    assert (await api_a.council_claims(gid)) == {"group": gid, "claims": []}
 
 
 async def test_hearings_in_words(net, monkeypatch):
@@ -150,6 +151,6 @@ async def test_a_council_channel_kept_in_the_vault(net):
 def test_the_routes_are_there():
     routes = {(m, p) for m, p, _ in srv.ROUTES}
     assert {("GET", "/api/councils"), ("GET", "/api/council/log"), ("GET", "/api/council/reports"),
-            ("GET", "/api/council/candidates")} <= routes
+            ("GET", "/api/council/candidates"), ("GET", "/api/council/claims")} <= routes
     assert {("GET", "/api/council"), ("POST", "/api/council"),
             ("GET", "/api/council/hearings")} <= routes

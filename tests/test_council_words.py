@@ -149,3 +149,19 @@ def test_a_candidate_in_sentences():
     assert lines[2] == "Its key is ripened to level 2; the council needs 4."
     assert lines[3] == "Sponsored by member 1 (1 of 2)."
     assert lines[4].startswith("1 objection")
+
+
+def test_claims_in_sentences():
+    when = datetime(2027, 3, 1, tzinfo=timezone.utc)
+    who = {"ed25519:u": "Sonia"}.get
+    assert "hidden for at least an hour" in cw.claim_text("hidden", None, "ed25519:u", who)
+    assert cw.claim_text("lapsed", None, "ed25519:u", who).startswith("A request was never shown")
+    claim = {"action": "claim", "name": "sonia"}
+    assert cw.claim_text("given", claim, "ed25519:u", who, expires=when) == \
+        "The name sonia was given to Sonia, until 1 Mar 2027."
+    assert cw.claim_text("waiting", claim, "ed25519:u", who) == \
+        "Sonia asks for the name sonia. The replicas are handling it."
+    assert "answered privately" in cw.claim_text("answered", claim, "ed25519:u", who)
+    assert cw.claim_text("waiting", {"action": "claim", "name": "dk"}, "ed25519:u", who,
+                         hierarchy=True) == \
+        "Sonia claims the top-level hierarchy dk. The result shows in the root list."
