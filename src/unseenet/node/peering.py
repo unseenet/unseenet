@@ -20,8 +20,11 @@ class PeerAuthError(Exception):
 class WrongNodeError(PeerAuthError):
     """The node we reached does not have the key we configured for that peer."""
 
-async def authenticate_with_key(client: Client, me: crypto.Identity, expected: bytes) -> None:
-    """UN-RFC 0016: prove our node key to a peer, and check that it is the node we meant."""
+async def authenticate_with_key(client: Client, me: crypto.Identity, expected: bytes,
+                                proven_ok: bool = False) -> int:
+    """UN-RFC 0016: prove our node key to a peer, and check that it is the node we meant.
+    Returns 281; with ``proven_ok`` also 282, a key proven to a node that does not have
+    us as a peer yet (UN-RFC 0039, draft: to ask it)."""
     if client.capability("UNSEENET-PEERKEY") is None:
         raise PeerAuthError("the peer does not support key authentication (UN-RFC 0016)")
     _, text = await client.command(f"XUN-PEER {me.key_text}", (383,))
@@ -40,9 +43,12 @@ async def authenticate_with_key(client: Client, me: crypto.Identity, expected: b
         raise PeerAuthError("malformed challenge")
     sig = me.sign_text(crypto.PURPOSE_PEER_AUTH, nonce + theirs + me.public_key)
     code, text = await client.command(f"XUN-PEER-PROOF {sig}")
+    if code == 282 and proven_ok:
+        return code
     if code != 281:
         raise PeerAuthError(f"the peer did not accept our key ({code} {text}); "
                             f"does it list {me.key_text}?")
+    return code
 
 
 class Feeder:

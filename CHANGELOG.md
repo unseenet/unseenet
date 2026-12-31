@@ -14,6 +14,15 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
   `peering = auto|ask|off`, the pull relation as the trial, one agreed peer per operator
   and one source from the signed node list, and agreed peers that fade out.
 
+- **Peering agreements between nodes** (#230, UN-RFC 0039): after the key handshake
+  (now `282 key proven, not a peer` for a key that is not a peer yet), `XUN-PEERING ASK` is
+  answered accepted, pending, declined or not taking; on accepted both nodes keep the
+  other in `peers.json` and push to each other at once. `peering = "auto"` (the default,
+  at most `max_auto_peers` = 4, one per operator, the address checked to reach the key),
+  `"ask"` (`unseenet-node --pending-peers`, `--approve-peer`, `--decline-peer`) or `"off"`.
+  `XUN-PEERING DROP` ends an agreement from either side; `STATUS` says where a request
+  stands.
+
 - **Peers without editing node.toml or restarting** (#230): `unseenet-node --add-peer
   <address> --peer-key <key>` keeps a peer in `peers.json` in the data directory, and a
   running node starts feeding and pulling from it within seconds; `--remove-peer <key>`

@@ -62,8 +62,13 @@ class AuthCommands:
         except crypto.CryptoError:
             sig = b""
         message = nonce + self.node.key.public_key + claimed
-        if peer is not None and sig and crypto.verify(claimed, crypto.PURPOSE_PEER_AUTH,
-                                                       message, sig):
+        valid = bool(sig) and crypto.verify(claimed, crypto.PURPOSE_PEER_AUTH, message, sig)
+        if valid:
+            self.proven_key = crypto.key_to_text(claimed)     # for XUN-PEERING (UN-RFC 0039)
+        if valid and peer is None:
+            self.send("282 key proven, not a peer")     # it may ask to become one (0039, 3)
+            return
+        if peer is not None and valid:
             self.peer = peer.name
             self.node.stats.peer_authenticated()
             self.send("281 peer authenticated")
@@ -78,3 +83,35 @@ class AuthCommands:
         if self._auth_failures >= 3:
             await self.writer.drain()
             raise ConnectionError("too many failed authentications")
+
+    # --- peering agreements (UN-RFC 0039, draft; #230) ---
+    async def cmd_xun_peering(self, args):
+        """XUN-PEERING ASK|DROP|STATUS, after the key is proven (281 or 282)."""
+        from ..peering_requests import MAX_BODY, answer, status
+        from .. import agreed
+        what = args[0].upper() if args else ""
+        key = getattr(self, "proven_key", None)
+        if what == "ASK":
+            try:
+                raw = await read_block(self.reader, MAX_BODY + 1024)
+            except ValueError:
+                self.send("501 request too large")
+                return
+            if key is None:
+                self.send("480 prove your node key first (XUN-PEER)")
+                return
+            code, text = await answer(self.node, key, raw)
+            self.send(f"{code} {text}")
+        elif what in ("DROP", "STATUS"):
+            if key is None:
+                self.send("480 prove your node key first (XUN-PEER)")
+                return
+            if what == "STATUS":
+                code, text = status(self.node, key)
+                self.send(f"{code} {text}")
+                return
+            if getattr(self.node, "data_dir", None) is not None and agreed.remove(self.node.data_dir, key):
+                log.info("peering with %s ended by the other side", key)
+            self.send("286 dropped")
+        else:
+            self.send("501 syntax: XUN-PEERING ASK|DROP|STATUS")
