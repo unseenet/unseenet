@@ -1269,19 +1269,64 @@ the poster's side only; readers never fetch.
 Councils (UN-RFC 0054) and their hearings (UN-RFC 0061), as the command
 line shows and acts on them:
 
+- `GET /api/councils`: `{"councils"}`, the councils the client relies
+  on first (`project` true), then every other council group the user's
+  vault knows - not the groups a council keeps. Each has `group`, `name`,
+  `counts`, and when it counts `title`, `keeps`, `members`, `full`,
+  `you`, `disputed`, `talk` and `open_hearings`, the hearings open now
+  (UN-RFC 0061 section 5).
 - `GET /api/council?group=`: the current manifest in plain fields -
   `name`, `type`, `title`, `seq`, `date`, `members` (each `key`, `full`,
-  `joined`, `by_founder`, `you`), `full`, `min_level`, `sponsors`,
-  `max_probation`, `founding` (`founder`, `you`, `until`, `size`,
+  `joined`, `by_founder`, `you`, `name`), `full`, `min_level`, `sponsors`,
+  `max_probation`, `founding` (`founder`, `name`, `you`, `until`, `size`,
   `renounced`, `lasts`) or null, `room`, `claims`, `proposals`, `you`
-  (`"full member"`, `"member on probation"` or null), `kind` and
-  `disputed` - with `counts` true. For a genesis not every member has
-  posted, `counts` is false and `missing` holds the keys still to sign.
-  404 when no node of the user's holds a council manifest for the group.
+  (`"full member"`, `"member on probation"` or null), `kind`,
+  `disputed`, `keeps` (what the council is for) and `summary` (a few
+  sentences for a person) - with `counts` true. For a genesis not every
+  member has posted, `counts` is false and `missing` holds the keys still
+  to sign. A member's `name` is how the user knows the key: "you", a
+  contact's name, or "member N" in the manifest's order. 404 when no node
+  of the user's holds a council manifest for the group.
 - `GET /api/council/hearings?group=`: `{"group", "hearings"}`, each
-  `{"id", "kind", "change", "reason", "urgent", "state", "objections",
-  "active", "closes", "applies"}`.
-- `POST /api/council` `{"group", "action", ...}`: `sign` with `body`
+  `{"id", "kind", "seq", "change", "reason", "urgent", "state",
+  "objections", "active", "closes", "applies"}` with, for a person,
+  `text` (what the proposal changes, in a sentence, against the manifest
+  it was proposed on), `state_text`, `extend_at` and `stop_at` (how many
+  objections extend or stop it), `objectors` (every objection standing,
+  each `key`, `name`, `reason`, `date` and whether it `counts`: its key
+  ripened to the council's `min_level`), `you_objected`, and
+  `can_object` with `why_not` when the user's key is not ripened enough.
+- `GET /api/council/log?group=`: `{"group", "entries"}`, newest first.
+  Every replica posts each log entry (UN-RFC 0061 section 8), so entries
+  with one subject are one, each `{"subject", "kind", "date", "text",
+  "by", "by_names", "message_ids"}`: `text` in a sentence, `by` the
+  members whose replicas posted it.
+- `GET /api/council/reports?group=`: `{"group", "days"}`, a list
+  council's measurements (UN-RFC 0020 section 7) of the last seven days,
+  newest first, each `{"date", "text", "members"}`, a member `{"key",
+  "name", "reached", "missed", "text"}`.
+- `GET /api/council/candidates?group=`: `{"group", "candidates",
+  "members"}` - each shadow that reports in the claims group, or that
+  the founder asked to admit or a full member sponsors, with `key`,
+  `name`, `reported` of `window` settled days (`need`), `level`,
+  `sponsors`, `founder_asked`, `objections` and `text`; `members` the
+  objections to members by key (UN-RFC 0054 sections 10, 11, 13.1, 19).
+  Whether a shadow agrees with the council is judged by the replicas, not
+  shown.
+- `GET /api/council/claims?group=`: `{"group", "claims"}`, the public
+  claims of the last 30 days in the council's claims group, newest first -
+  names for a registrar (UN-RFC 0054 section 8), top-level hierarchies
+  for a list council (UN-RFC 0020 section 5.2) - each `{"id", "date",
+  "state", "sender", "action", "name", "expires", "text"}`, `state` one of
+  `hidden`, `lapsed`, `waiting`, `given` and `answered`.
+
+The sentences (`summary`, `keeps`, `text`, `state_text`) are made by the
+runtime, so that every front end says the same; a front end shows them
+and keeps the articles themselves one step away.
+- `POST /api/council` `{"group", "action", ...}`: `preview` with `body`
+  answers the draft's manifest in plain fields and words as `council`,
+  with `ok` and `why` - whether the user's copy would count - and posts
+  nothing; `sign` with `body`
   (and `also`, the draft's other groups) posts the user's copy after the
   checks that say why it would not count; `admit` and `renounce` (the
   founder), `resign` (a member), `sponsor` and `unsponsor` (a full

@@ -9,6 +9,12 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **Accepted** by the maintainer, 31 Dec: UN-RFC 0054 section 6, *For programs* - a
+  council's machine groups are data groups whatever view their manifests give, and
+  clients show what they carry in people's words (#928 part 3, built in #930) - and the
+  council calls of UN-RFC 0046 section 4.26 (`/api/councils`, `/api/council/log`,
+  `/reports`, `/candidates`, `/claims`, `preview`, and the fields in words).
+
 - **Public claims in people's words** (#928 part 2): `GET /api/council/claims` gives the
   claims of the last 30 days in a council's claims group - names for a registrar,
   top-level hierarchies for a list council - newest first, each in a sentence with its

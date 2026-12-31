@@ -185,6 +185,16 @@ SHOULD show the group as **disputed**.
   identical copies to make it count, since a copy alone proves nothing:
   a node or client catching up (UN-RFC 0017) checks the chain back to
   the genesis from them.
+- **For programs.** The groups a council keeps for its replicas - the
+  council group itself, and what its manifest names as `claims`,
+  `proposals`, `log` and `reports`, its list groups and its announcement
+  groups (section 8, UN-RFC 0020, UN-RFC 0061) - are data groups in the
+  sense of UN-RFC 0008 section 3.1.1, whatever view their manifests give.
+  A reference counts only for a group under the council's name or
+  hierarchy, so that a manifest cannot hide somebody else's group.
+  Clients SHOULD show what these groups carry in people's words, with
+  the articles themselves one step away. `talk` and `room` are for people
+  and are ordinary groups.
 
 # Part II - A Registrar Without an Owner
 
