@@ -27,7 +27,7 @@ class Forwarding:
             ripe = m.message_id if m is not None else None
         if art.control and art.control[0] == "manifest":
             lo = hi = 0.0                # a manifest goes first: its posts wait for it at peers (#384)
-        for peer in self.config.peers:
+        for peer in self.peers():                # configured and agreed (#230)
             if peer.name != source and wildmat(peer.groups, art.group):
                 at = not_before or time.time() + random.uniform(lo, hi)
                 if ripe:                       # first, so the peer can check the article
@@ -41,7 +41,7 @@ class Forwarding:
         (#230): ``spread`` "on", or "auto" when no configured peer takes pushes from it -
         a new node, which nobody pulls from yet."""
         mode = self.config.spread
-        return mode == "on" or (mode == "auto" and not any(p.groups for p in self.config.peers))
+        return mode == "on" or (mode == "auto" and not any(p.groups for p in self.peers()))
 
     def _spread_local(self, art: Article) -> None:
         """Queue an article this node's own readers posted - its own announcement and

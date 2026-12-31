@@ -27,7 +27,7 @@ class BlobFollower:
 
     def _peers_for(self, group: str, source: str | None) -> list[PeerConfig]:
         """The peer the article came from first, then the others carrying the group."""
-        peers = [p for p in self.node.config.peers if wildmat(p.groups, group)]
+        peers = [p for p in self.node.peers() if wildmat(p.groups, group)]
         peers.sort(key=lambda p: p.name != source)
         return peers
 

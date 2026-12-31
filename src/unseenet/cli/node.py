@@ -279,6 +279,8 @@ async def run_node(args) -> None:
 
     feeders = [asyncio.create_task(Feeder(node, peer, socks_port).run_forever())
                for peer in config.peers]
+    from ..node.agreed import Supervisor     # peers.json: agreed peers, live (#230)
+    feeders.append(asyncio.create_task(Supervisor(node, data, socks_port).run_forever()))
     from ..node.pulling import Puller
     feeders += [asyncio.create_task(Puller(node, peer, socks_port).run_forever())
                 for peer in config.peers if peer.pull]
@@ -319,6 +321,45 @@ async def run_node(args) -> None:
             await tor.stop()
 
 
+def _peers_command(args) -> int:
+    """``--peers``, ``--add-peer``, ``--remove-peer``: the agreed peers in peers.json
+    (#230). Configured peers are node.toml's and are only shown."""
+    from ..node import agreed
+    data = Path(args.data)
+    try:
+        if args.add_peer:
+            if not args.peer_key:
+                print("--add-peer needs --peer-key: the node key the peer shows "
+                      "(unseenet-node --show-key on its machine)", file=sys.stderr)
+                return 2
+            e = agreed.add(data, args.peer_key.strip(), args.add_peer.strip(), args.peer_name)
+            print(f"Peering with {e['name']} at {e['address']}. A running node feeds and "
+                  "pulls from it within seconds; it must also have this node as a peer to "
+                  "take what this node sends.")
+            return 0
+        if args.remove_peer:
+            if agreed.remove(data, args.remove_peer.strip()):
+                print("Removed. A running node stops feeding and pulling from it within seconds.")
+                return 0
+            print("No agreed peer with that key (peers in node.toml are removed there).",
+                  file=sys.stderr)
+            return 1
+    except agreed.PeersProblem as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    configured = []
+    if args.config:
+        configured = load_node_config(Path(args.config)).peers
+    for pc in configured:
+        print(f"{pc.name:24} {pc.address}  (node.toml)")
+    for e in agreed.read(data):
+        print(f"{e['name']:24} {e['address']}  ({'agreed' if e['by'] == 'agreement' else 'added'} "
+              f"{e['since'][:10]}, key {e['key']})")
+    if not configured and not agreed.read(data):
+        print("No peers. The node still pulls from announced nodes (UN-RFC 0055 section 5.5).")
+    return 0
+
+
 def node_main(argv=None) -> None:
     """The ``unseenet-node`` command line (an entry point): run a node, or do one thing
     and exit (``--show-key``, ``--sign``, ``--drop-group``, ``--refuse-blob``)."""
@@ -353,7 +394,22 @@ def node_main(argv=None) -> None:
                    help="refuse a blob: delete it and never stage, fetch or serve it again "
                         "(UN-RFC 0027 section 7.3), and exit; a running node follows at once")
     p.add_argument("--reason", default="", help="why, with --refuse-blob (kept on this node only)")
+    # agreed peers (#230): kept in peers.json in --data; a running node follows at once
+    p.add_argument("--peers", action="store_true",
+                   help="list this node's peers - configured in node.toml and agreed in "
+                        "peers.json - and exit")
+    p.add_argument("--add-peer", metavar="ADDRESS",
+                   help="peer with the node at ADDRESS (with --peer-key, its node key) "
+                        "without editing node.toml or restarting, and exit; a running node "
+                        "starts feeding and pulling from it within seconds")
+    p.add_argument("--peer-key", metavar="KEY", help="the node key, with --add-peer")
+    p.add_argument("--peer-name", metavar="NAME", default="",
+                   help="a local name for it, with --add-peer")
+    p.add_argument("--remove-peer", metavar="KEY",
+                   help="stop peering with the agreed peer that has this node key, and exit")
     args = p.parse_args(argv)
+    if args.peers or args.add_peer or args.remove_peer:
+        sys.exit(_peers_command(args))
     if args.sign:
         key_file = Path(args.data) / "node_key.vault"
         if not key_file.exists():

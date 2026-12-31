@@ -29,6 +29,7 @@ class NodeBase:
         # keeps it sealed in its data directory; without one (tests) it is temporary.
         self.key = key or crypto.Identity.generate()
         self._listeners: list[asyncio.Event] = []
+        self._agreed: list[PeerConfig] = []   # peers.json, changed while running (#230)
         self._watchers: list[tuple[str, asyncio.Queue]] = []   # UN-RFC 0008 section 2
         self.stats = Stats()                  # for the operator's monitor (node/stats.py)
         self._blocks: dict[str, tuple[float, dict]] = {}   # group name -> (time, blocks)
@@ -71,11 +72,29 @@ class NodeBase:
                     pass                      # a slow watcher catches up by polling
 
     def peer_config(self, name: str) -> PeerConfig | None:
-        """The configured peer of that name (``[[peer]]`` in ``node.toml``), or None."""
-        for peer in self.config.peers:
+        """The peer of that name - configured (``[[peer]]`` in ``node.toml``) or agreed
+        (``peers.json``, #230) - or None."""
+        for peer in self.peers():
             if peer.name == name:
                 return peer
         return None
+
+    # --- configured and agreed peers (UN-RFC 0005 section 5.1, #230) ---
+    def peers(self) -> list[PeerConfig]:
+        """Every peer this node feeds and takes pushes from: the configured peers, then
+        the agreed ones (``node/agreed.py``) - an agreed peer with a configured peer's
+        key or name is left out, so the configuration always wins."""
+        return [*self.config.peers, *self.agreed_peers()]
+
+    def agreed_peers(self) -> list[PeerConfig]:
+        """The agreed peers that do not clash with a configured peer."""
+        keys = {p.key for p in self.config.peers if p.key}
+        names = {p.name for p in self.config.peers}
+        return [p for p in self._agreed if p.key not in keys and p.name not in names]
+
+    def set_agreed(self, peers: list[PeerConfig]) -> None:
+        """The agreed peers as they are now (from ``peers.json``)."""
+        self._agreed = list(peers)
 
     def subscribe(self) -> asyncio.Event:
         """An event that is set whenever a new article is queued for peers."""

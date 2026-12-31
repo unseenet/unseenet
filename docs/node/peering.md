@@ -79,6 +79,21 @@ key = "ed25519:alice's node key"
 
 Then restart both: `sudo systemctl restart unseenet-node`.
 
+### Without editing node.toml or restarting
+
+The same, from the command line, on a running node:
+
+```bash
+unseenet-node --data /home/unseenet/node-data --add-peer bbbb...bbbb.onion:119 \
+  --peer-key "ed25519:bob's node key" --peer-name bob
+```
+
+The peer is kept in `peers.json` in the data directory, and the running
+node starts feeding and pulling from it within seconds. `--peers` lists
+your peers (with `--config`, the ones in `node.toml` too), and
+`--remove-peer <key>` stops one. Both sides still need the other as a
+peer. A `[[peer]]` in `node.toml` with the same key or name always wins.
+
 When Alice's node connects to Bob's, it checks that Bob's node answers
 with the key Alice configured, and proves that it holds Alice's own key by
 signing a fresh challenge. Bob's node accepts the posts only if that key
@@ -164,8 +179,9 @@ lets in; `accept` can only narrow that.
 
 ## Ending a peering, or a lost key
 
-To stop peering, remove the `[[peer]]` section and restart. Posts already
-exchanged stay.
+To stop peering, remove the `[[peer]]` section and restart - or, for a peer
+added with `--add-peer`, run `unseenet-node --remove-peer <its key>`, which
+a running node follows at once. Posts already exchanged stay.
 
 If a node's data directory is lost, so is its node key: the new node gets
 a new key, and its peers must update `key`. If you think someone has

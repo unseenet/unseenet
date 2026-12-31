@@ -55,7 +55,7 @@ class AuthCommands:
         if len(args) != 1:
             self.send("501 syntax: XUN-PEER-PROOF <signature>")
             return
-        peer = next((p for p in self.node.config.peers
+        peer = next((p for p in self.node.peers()            # configured or agreed (#230)
                      if p.key and p.public_key() == claimed), None)
         try:
             sig = crypto.sig_from_text(args[0])
