@@ -114,6 +114,7 @@ def load_node_config(path: Path | None):
                       spread=_spread(path, node.get("spread", "auto")),
                       peering=_peering(path, node.get("peering", "auto")),
                       max_auto_peers=_count(path, "max_auto_peers", node.get("max_auto_peers", 4)),
+                      peer_after_days=_count(path, "peer_after_days", node.get("peer_after_days", 3), 30),
                       pow_defense=bool(node.get("pow_defense", True)),
                       ripen_to=int(node.get("ripen_to", 1)),
                       operator=data.get("operator", {}),
@@ -312,6 +313,9 @@ async def run_node(args) -> None:
         from ..node.spreading import Spreader
         autopeers = AutoPeers(node, socks_port, config.auto_peers)
         feeders.append(asyncio.create_task(autopeers.run_forever()))
+        if config.peering != "off":            # UN-RFC 0039 6: ask the ones pulled from well
+            from ..node.asking import Asker
+            feeders.append(asyncio.create_task(Asker(node, socks_port).run_forever()))
         if config.spread != "off":             # #230: our readers' posts out to them too
             feeders.append(asyncio.create_task(
                 Spreader(node, autopeers, socks_port).run_forever()))

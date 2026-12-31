@@ -412,6 +412,13 @@ unseenet-node --data /home/unseenet/node-data --approve-peer <key>
 unseenet-node --data /home/unseenet/node-data --decline-peer <key> --reason "not now"
 ```
 
+A node also asks by itself: a node it has pulled from well on
+`peer_after_days` different days (3 by default) and that carries something
+in common with it, at most one a day, never two of the same operator, and
+only while it has fewer than `max_auto_peers`. Whatever it agrees with, it
+keeps pulling from at least one node on the signed node list, so that one
+party with many nodes cannot become all of its sources.
+
 A declined node is answered so for 30 days. `--peers` lists every peer,
 and `--remove-peer <key>` ends an agreement. Peers in `node.toml` always
 win and are never touched.
