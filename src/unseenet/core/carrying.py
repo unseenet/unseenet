@@ -2,7 +2,7 @@
 ``carries`` object of node information, and the network's own groups every node carries.
 
 Belongs here: the pure rules - matching a pattern list, checking and building
-``carries``, and which groups are the network's own (the infrastructure groups and the
+``carries``, saying it in people's words, and which groups are the network's own (the infrastructure groups and the
 endorsed groups of ``unseenet.*``, given the hierarchy list for ``unseenet``).
 
 Not here: reading the newest hierarchy list from a node's store
@@ -101,3 +101,51 @@ def carries(group_id: str, patterns: Iterable[str], network: frozenset[str]) -> 
     """Whether a node with ``patterns`` carries an ordinary group (section 2). Key-bound
     and local groups follow their own rules (UN-RFC 0040 section 8, section 3.3)."""
     return group_id in network or matches(patterns, group_name(group_id))
+
+
+def _list(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def carries_text(c) -> str:
+    """What a node says it carries (``carries`` of its node information or
+    announcement, section 3.1), in a sentence for a person: "Every group; pictures and
+    files too." or "alt.* and dk.*, except dk.politik.*; no pictures or files." Without
+    ``carries`` a node carries everything, as nodes did before (section 3.1)."""
+    if c is None:
+        return "Every group (it does not say otherwise)."
+    if not isinstance(c, dict):
+        return "Only the network's own groups: what it says it carries cannot be read."
+    try:
+        pats = check_patterns(c.get("groups"))
+    except CarriesProblem:
+        return "Only the network's own groups: what it says it carries cannot be read."
+    take = [p for p in pats if not p.startswith("!")]
+    leave = [p[1:] for p in pats if p.startswith("!")]
+    if take == ["*"]:
+        what = "Every group"
+    elif take:
+        what = _list(take)
+    else:
+        what = "Only the network's own groups"
+    if leave:
+        what += ", except " + _list(leave)
+    extra = ["pictures and files too" if c.get("files") else "no pictures or files"]
+    if c.get("sites"):
+        extra.append("sites too")
+    if c.get("closed") is False:
+        extra.append("no closed groups")
+    if c.get("key_bound") and c.get("key_bound") != "all":
+        extra.append(f"key-bound groups: {c['key_bound']}")
+    if c.get("new") is False:
+        extra.append("no new groups")
+    return what + "; " + "; ".join(extra) + "."
+
+
+def coverage_text(nodes: int, checked: int) -> str:
+    """How many announced nodes say they carry a group (section 7), in a sentence. It is
+    information, not a warning: one node is worth saying plainly."""
+    if not nodes:
+        return "No announced node says it carries this group."
+    return (f"Carried by {nodes} announced node{'s' if nodes != 1 else ''}"
+            + (f", {checked} of them checked." if checked else ", none checked yet."))

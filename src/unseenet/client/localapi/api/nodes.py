@@ -26,6 +26,9 @@ class Nodes:
             async def ask(e: dict) -> None:
                 try:
                     e["info"] = await asyncio.wait_for(s.node_info(e["address"]), NODE_INFO_SECONDS)
+                    if isinstance(e["info"], dict) and e["info"]:   # its own word (#863)
+                        from ....core import carrying as ca
+                        e["info"]["carried_text"] = ca.carries_text(e["info"].get("carried"))
                     e["reachable"] = True
                 except (SessionError, asyncio.TimeoutError, ValueError, *NETWORK_ERRORS):
                     e["info"], e["reachable"] = None, False

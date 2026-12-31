@@ -124,7 +124,8 @@ async def test_fall_back_to_a_listed_node(tmp_path, monkeypatch):
         assert me.node_for(carried) == n2
         assert me.data["groups"][only_dead]["node"] == DEAD     # never moved away
         assert me.node_for(me.my_inbox) == n2
-        assert any(getattr(e, "name", "") == "default-node-changed" for e in events)
+        changed = [e for e in events if getattr(e, "name", "") == "default-node-changed"]
+        assert changed and "does not answer - you now use" in changed[0].text   # #863
         await me.ensure_inbox()                                 # made there
         assert await me._call(lambda c: c.group(me.my_inbox), n2)
     finally:

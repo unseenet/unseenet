@@ -19,6 +19,13 @@ from .. import session as _s   # names tests patch on the module, read at call t
 NODE_GIVE_UP = 120.0
 
 
+
+# An announced node checked or not (UN-RFC 0055 section 5.3), for a person (#863)
+CHECKED_TEXT = {True: "Checked: the node at that address has the key it announced.",
+                False: "Wrong key: the node at that address is not the one that announced "
+                       "itself. Do not use it.",
+                None: "Not checked yet: check it before you use it."}
+
 class NodesMixin:
     # ------------------------------------------------------------------
     # nodes: your identity is in the vault, so it is the same on every node.
@@ -185,9 +192,10 @@ class NodesMixin:
             self.add_node(address, default=True)
             self._move_groups(address, carried, dead)
             self.save()
-            self.say(f"{self.node_label(previous)} does not answer - "
-                     f"you now use {self.node_label(address)}")
-            self.emit(ev.DefaultNodeChanged(address, previous, "fallback"))
+            text = (f"{self.node_label(previous)} does not answer - "
+                    f"you now use {self.node_label(address)}")
+            self.say(text)
+            self.emit(ev.DefaultNodeChanged(address, previous, "fallback", text))
             return address
         return None
 
@@ -205,9 +213,10 @@ class NodesMixin:
             if await self.carried_by(address) is None:
                 continue
             self.add_node(address, default=True)
-            self.say(f"{self.node_label(previous)} does not answer - new groups and your "
-                     f"inbox now go to {self.node_label(address)}")
-            self.emit(ev.DefaultNodeChanged(address, previous, "default-down"))
+            text = (f"{self.node_label(previous)} does not answer - new groups and your "
+                    f"inbox now go to {self.node_label(address)}")
+            self.say(text)
+            self.emit(ev.DefaultNodeChanged(address, previous, "default-down", text))
             return address
         return None
 
@@ -262,9 +271,14 @@ class NodesMixin:
         """The announced nodes this client knows, newest first: ``key``, ``address``,
         ``name``, ``carries`` (the node's own word), ``checked`` (True: the node at that
         address has that key; False: it has not; None: not checked yet)."""
+        from ...core import carrying as ca
         out = [{"key": k, "checked": e.get("checked"), **{x: e[x] for x in
                ("address", "addresses", "name", "carries", "date", "operator", "contact")}}
                for k, e in self.data.get("announced", {}).items()]
+        for e in out:                    # in people's words, the same in every client (#863)
+            e["carries_text"] = ca.carries_text(e["carries"])
+            e["checked_text"] = CHECKED_TEXT[e["checked"]]
+            e["yours"] = e["address"] in self.nodes
         return sorted(out, key=lambda e: e["date"], reverse=True)
 
     async def check_announced(self, key: str) -> bool:
@@ -292,8 +306,9 @@ class NodesMixin:
         network = ca.network_groups()
         hits = [e for e in self.announced_nodes()
                 if ca.carries(group_id, ca.read_carries({"carries": e["carries"]}), network)]
-        return {"nodes": len(hits), "checked": sum(1 for e in hits if e["checked"]),
-                "addresses": [e["address"] for e in hits]}
+        checked = sum(1 for e in hits if e["checked"])
+        return {"nodes": len(hits), "checked": checked, "addresses": [e["address"] for e in hits],
+                "text": ca.coverage_text(len(hits), checked)}
 
     # --- names of nodes (#518) -------------------------------------------------
     # The signed known-node list (UN-RFC 0010) is trusted; a node's own name (UN-RFC

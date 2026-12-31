@@ -9,6 +9,13 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **Nodes and coverage in people's words** (#863): each announced node in
+  `GET /api/nodes/announced` has `carries_text` (what it says it carries, in a sentence),
+  `checked_text` and `yours`; a group's `coverage` has `text` ("Carried by 3 announced
+  nodes, 2 of them checked."); a node's information in `GET /api/nodes?info=1` has
+  `carried_text`; and `default-node-changed` has `text`, which node you use now and why,
+  by name. The sentences are the core's, so the GUI and the TUI say the same.
+
 - **Accepted** by the maintainer, 31 Dec: UN-RFC 0054 section 6, *For programs* - a
   council's machine groups are data groups whatever view their manifests give, and
   clients show what they carry in people's words (#928 part 3, built in #930) - and the
