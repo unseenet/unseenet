@@ -500,7 +500,7 @@ async def test_a_proposal_with_a_hearing(net, monkeypatch, tmp_path):
                               "level 3 to join the council or object.")
     assert len(closed["by"]) == 3 and closed["by_names"][0] in ("you", "member 2", "member 3")
     assert entries["council 2"]["text"] == \
-        "Keys must be ripened to level 3 to join the council or object."
+        "Now in force: Keys must be ripened to level 3 to join the council or object."
 
     # a second proposal meets three objections: more than the 2 active members - it fails.
     # It is made from the council as it is now (manifest 2): one made from an older
