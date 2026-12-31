@@ -268,11 +268,19 @@ async def test_the_founder_admits_a_shadow_faster(net, monkeypatch):
     with pytest.raises(SessionError, match="only the council's founder"):
         await a.council_act(group, "admit", shadow.identity().key_text)
     await founder.council_act(group, "admit", shadow.identity().key_text)
+    outsider = net.session("outsider")
+    await outsider.council_act(group, "object", shadow.identity().key_text, "Ukendt operatør")
     start = rules.day_of(net.clock)
     for day in range(60):
         net.clock = net.clock.replace(hour=21)
         for r in (*reps, sh):
             await r.run_once()
+        if day == 10:                 # a candidate as a person sees it (#928, section 13.1)
+            (c,) = (await a.council_candidates(group, now=net.clock))["candidates"]
+            assert c["key"] == shadow.identity().key_text and c["founder_asked"]
+            assert 1 <= c["reported"] <= 10 and (c["window"], c["need"]) == (60, 55)
+            assert [o["reason"] for o in c["objections"]] == ["Ukendt operatør"]
+            assert "The founder asked to admit it" in " ".join(c["text"])
         m = (await a.council_chain(group)).current.member(shadow.identity().public_key)
         if m is not None and m.full:
             break

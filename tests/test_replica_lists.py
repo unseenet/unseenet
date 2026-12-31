@@ -137,6 +137,11 @@ async def test_three_replicas_measure_report_and_list_a_node(world, tmp_path):
     last = ls.parse_report(reports[-1].body, key=reports[-1].author_key, date=reports[-1].date)
     assert nk in last.reached and nk not in last.disconnected and nk not in last.incomplete
     assert last.software[nk].startswith("unseenet ")
+    # and a person reads them in sentences (#928): newest day first, the members agreeing
+    days_shown = await sessions[0].council_reports(gid)
+    assert len(days_shown) == 7 and days_shown[0]["date"] > days_shown[-1]["date"]
+    assert "all 3 members reached the same 1 entry" in days_shown[0]["text"]
+    assert len(days_shown[0]["members"]) == 3
     # the node list: the three replicas computed the same, and it holds the node
     lists = [m for m in await sessions[0].fetch_group(groups["nodes"]) if m.readable]
     assert lists and {m.author_key for m in lists} <= {s.identity().key_text for s in sessions}

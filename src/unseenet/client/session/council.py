@@ -248,6 +248,19 @@ class CouncilMixin:
         return await self.post(where, f"{pr.OBJECTION} {proposal}", body,
                                content_type="application/json")
 
+    @staticmethod
+    def _levels(msgs) -> dict[str, int | None]:
+        """Each author's ripening level, as its ``Key-Ripening`` header shows it (UN-RFC
+        0025 section 3.4) - what a node checked when it took the article."""
+        level: dict[str, int | None] = {}
+        for m in msgs:
+            try:
+                header = Article.from_bytes(m.raw).get("Key-Ripening") if m.raw else None
+                level[m.author_key] = rp.level(rp.parse_header(header)[0]) if header else None
+            except (ArticleError, rp.RipeningError, ValueError, TypeError):
+                level.setdefault(m.author_key, None)
+        return level
+
     async def council_hearings(self, group_id: str, now: datetime | None = None) -> list[dict]:
         """The council's proposals that count, with their state and objections so far
         (UN-RFC 0061 sections 4-7), newest last. Objectors' levels are read from their
@@ -264,13 +277,7 @@ class CouncilMixin:
             return [pr.Item(m.message_id, m.subject or "", m.author_key, m.date, m.body)
                     for m in ms if m.readable and m.author_key and m.date]
         props = items(msgs)
-        level: dict[str, int | None] = {}
-        for m in msgs:
-            try:
-                header = Article.from_bytes(m.raw).get("Key-Ripening") if m.raw else None
-                level[m.author_key] = rp.level(rp.parse_header(header)[0]) if header else None
-            except (ArticleError, rp.RipeningError, ValueError, TypeError):
-                level.setdefault(m.author_key, None)
+        level = self._levels(msgs)
         now = now or datetime.now(timezone.utc)
         me = self.identity().key_text
         out = []
@@ -331,6 +338,80 @@ class CouncilMixin:
                    for h in await self.council_hearings(group_id)}
         who = cw.member_name(cur, self.identity().public_key, self.contact_name)
         return cw.log_entries(posts, members, chain, changes, who)
+
+    # --- measurements and candidates (UN-RFC 0020 section 7, 0054 sections 10-13) ---
+    async def council_reports(self, group_id: str, days: int = 7) -> list[dict]:
+        """A list council's daily measurements, newest day first, in people's words
+        (``core.council_words.reports_by_day``). Only the members' reports count."""
+        from ...core import council_words as cw
+        from ...core import lists as ls
+        chain = await self.council_chain(group_id)
+        cur = chain.current
+        if cur is None or not cur.data.get("reports"):
+            return []
+        members = {crypto.key_to_text(k) for k in cur.keys}
+        reports = []
+        for m in await self.fetch_group(cur.data["reports"]):
+            if not (m.readable and m.author_key in members and m.date
+                    and (m.subject or "").startswith(ls.REPORT_PREFIX)):
+                continue
+            try:
+                reports.append(ls.parse_report(m.body, key=m.author_key, date=m.date,
+                                               message_id=m.message_id))
+            except ls.ListProblem:
+                continue
+        who = cw.member_name(cur, self.identity().public_key, self.contact_name)
+        return cw.reports_by_day(reports, who, days)
+
+    async def council_candidates(self, group_id: str, now: datetime | None = None) -> dict:
+        """Who wants to join, as a person sees it: every shadow reporting in the claims
+        group, or one the founder asked to admit or a member sponsored, with how far it
+        is, its key's level, its sponsors and the objections to it (UN-RFC 0054 sections
+        10, 11, 13.1, 19); and the objections to members. The replicas alone judge
+        whether a shadow agrees with the council: that is not shown here."""
+        from ... import names as nm
+        from ...core import council_words as cw
+        from ...replica import rules
+        chain = await self.council_chain(group_id)
+        cur = chain.current
+        out: dict = {"candidates": [], "members": {}}
+        if cur is None or not cur.data.get("claims"):
+            return out
+        now = now or datetime.now(timezone.utc)
+        msgs = [m for m in await self.fetch_group(cur.data["claims"])
+                if m.readable and m.author_key and m.date]
+        posts = [nm.Post(m.message_id, m.subject or "", m.author_key, m.date, m.body) for m in msgs]
+        council = [nm.Post(m.message_id, m.subject or "", m.author_key, m.date, m.body)
+                   for m in await self.fetch_group(group_id)
+                   if m.readable and m.author_key and m.date]
+        members = {crypto.key_to_text(k) for k in cur.keys}
+        full = {crypto.key_to_text(k) for k in cur.full}
+        founder = crypto.key_to_text(cur.founding.founder) if cur.founding else None
+        _, _, admits, _ = rules.council_acts(council, members, founder)
+        asked = {k for _, k in admits}
+        level = self._levels(msgs)
+        shadows = rules.reports_by_key(posts)
+        sponsors = rules.sponsorships(posts, members, full)
+        objections: dict[str, list[dict]] = {}
+        for author, key, when, reason in rules.objections(posts):
+            objections.setdefault(key, []).append({"key": author, "reason": reason, "date": when})
+        window = rules.window(rules.day_of(now))
+        who = cw.member_name(cur, self.identity().public_key, self.contact_name)
+        lasts = cur.founding_lasts(now)
+        keys = (set(shadows) | asked | set(sponsors)) - members
+        first = {k: min(shadows[k]) if shadows.get(k) else now for k in keys}
+        for key in sorted(keys, key=lambda k: (first[k], k)):
+            c = {"key": key, "name": who(key),
+                 "reported": sum(d in shadows.get(key, {}) for d in window),
+                 "window": rules.WINDOW, "need": rules.NEED, "level": level.get(key),
+                 "sponsors": sorted(sponsors.get(key, ())), "founder_asked": key in asked,
+                 "objections": [{**o, "name": who(o["key"])} for o in objections.get(key, [])]}
+            c["text"] = cw.candidate_text(c, cur.min_level, cur.sponsors, who, lasts)
+            c["sponsor_names"] = [who(k) for k in c["sponsors"]]
+            out["candidates"].append(c)
+        out["members"] = {k: [{**o, "name": who(o["key"])} for o in objections[k]]
+                          for k in members if k in objections}
+        return out
 
     # --- the council's room (UN-RFC 0054 section 21) ---
     async def council_room_keys(self, room: str, node: str | None = None) -> list[dict]:

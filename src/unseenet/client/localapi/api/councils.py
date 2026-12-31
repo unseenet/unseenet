@@ -4,7 +4,8 @@ or anybody's acts. The same as ``unseenet council show|hearings|sign|admit|renou
 resign|sponsor|unsponsor|object`` (#841, #578).
 
 Belongs here: ``GET /api/councils``, ``GET /api/council``, ``GET /api/council/hearings``,
-``GET /api/council/log``, ``POST /api/council``.
+``GET /api/council/log``, ``GET /api/council/reports``, ``GET /api/council/candidates``,
+``POST /api/council``.
 The rules are the session's (``Session.council_*``) and the core's (``core/council.py``).
 
 Part of ``LocalAPI`` (see __init__.py)."""
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 
 from . import *  # noqa: F403  - the module's names, as when this was one file
 
-ACTIONS = ("sign", "admit", "renounce", "resign", "sponsor", "unsponsor", "object")
+ACTIONS = ("preview", "sign", "admit", "renounce", "resign", "sponsor", "unsponsor", "object")
 _DONE = {"admit": "Asked the council's replicas to admit {key}. They do it once it has run "
                   "as a shadow for 7 days, agreeing.",
          "renounce": "The founding period is given up.",
@@ -184,9 +185,37 @@ class Councils:
         entries = await s.council_log(gid)
         return {"group": gid, "entries": [{**e, "date": _iso(e["date"])} for e in entries]}
 
+    async def council_reports(self, gid: str) -> dict:
+        """``GET /api/council/reports?group=``: a list council's measurements of the last
+        days, newest first - ``{"date", "text", "members": [{"key", "name", "reached",
+        "missed", "text"}]}`` (UN-RFC 0020 section 7). Empty for a council without
+        reports."""
+        s = self._ready()
+        if not gid:
+            raise SessionError("which council? (group)")
+        return {"group": gid, "days": await s.council_reports(gid)}
+
+    async def council_candidates(self, gid: str) -> dict:
+        """``GET /api/council/candidates?group=``: who wants to join - each shadow with
+        ``reported`` of ``window`` days (``need``), ``level``, ``sponsors``,
+        ``founder_asked``, ``objections`` and ``text`` (sentences) - and ``members``, the
+        objections to members by key (UN-RFC 0054 sections 10, 11, 13.1, 19)."""
+        s = self._ready()
+        if not gid:
+            raise SessionError("which council? (group)")
+        got = await s.council_candidates(gid)
+
+        def dated(os):
+            return [{**o, "date": _iso(o["date"])} for o in os]
+        return {"group": gid,
+                "candidates": [{**c, "objections": dated(c["objections"])} for c in got["candidates"]],
+                "members": {k: dated(v) for k, v in got["members"].items()}}
+
     async def council_post(self, body: dict) -> dict:
         """``POST /api/council`` ``{"group", "action", ...}``:
 
+        - ``preview`` with ``body``: the draft's manifest in plain fields and words, and
+          ``ok``/``why`` - whether your copy would count - without posting anything;
         - ``sign`` with ``body`` (the manifest's body, from a draft) and optionally
           ``also`` (``[{"group", "body"}]``, the room and other groups of the draft):
           post your copy, after the checks that say why it would not count;
@@ -202,6 +231,23 @@ class Councils:
         action = str(body.get("action", ""))
         if action not in ACTIONS:
             raise SessionError(f"action is one of {', '.join(ACTIONS)}")
+        if action == "preview":                          # a draft, before you sign it
+            from ....core.council import CouncilManifest
+            text_body = str(body.get("body", ""))
+            try:
+                m = CouncilManifest.from_body(gid, text_body)
+            except Exception as exc:  # noqa: BLE001  - said in plain words
+                raise SessionError(f"not a council manifest: {exc}") from exc
+            me = s.identity().public_key
+            shown = in_words(council_fields(m, me), m, me, s)
+            try:
+                await s.council_check(gid, text_body)
+                why = ""
+            except SessionError as exc:
+                why = str(exc)
+            return {"posted": None, "council": shown, "ok": not why, "why": why,
+                    "text": "Read it before you sign: your copy counts towards it." if not why
+                            else f"Signing would not count: {why}."}
         if action == "sign":
             text_body = str(body.get("body", ""))
             if not text_body:
