@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import logging
 
 from ..core import crypto
@@ -51,13 +52,19 @@ async def authenticate_with_key(client: Client, me: crypto.Identity, expected: b
     return code
 
 
+MAX_BACKOFF = 4 * 3600.0        # an agreed peer that does not answer: tried at least this often
+
+
 class Feeder:
     """Pushes queued articles to one peer with MODE STREAM / CHECK / TAKETHIS."""
 
     def __init__(self, node: Node, peer: PeerConfig, socks_port: int | None = None,
-                 retry: float = 30.0):
+                 retry: float = 30.0, backoff: bool = False):
         self.node, self.peer, self.socks_port, self.retry = node, peer, socks_port, retry
         self.wakeup = node.subscribe()
+        # UN-RFC 0039 section 8: an agreed peer that does not answer is tried less and
+        # less often, at most every few hours; configured peers every ``retry`` as before
+        self.backoff, self.fails = backoff, 0
 
     async def run_once(self) -> int:
         """Deliver everything that is due. Returns the number the peer took."""
@@ -70,6 +77,7 @@ class Feeder:
             if self.peer.key:
                 await client.fetch_capabilities()
                 await authenticate_with_key(client, self.node.key, self.peer.public_key())
+                self.node.contact[self.peer.key] = time.time()       # alive (0039, 8)
             elif self.peer.password:
                 await client.command(f"AUTHINFO USER {self.node_name}", (381,))
                 await client.command(f"AUTHINFO PASS {self.peer.password}", (281,))
@@ -120,8 +128,10 @@ class Feeder:
     async def run_forever(self) -> None:
         while True:
             stats = self.node.stats
+            ok = False
             try:
                 stats.sent_to(self.peer.name, await self.run_once())
+                ok = True
             except (OSError, ConnectionError, asyncio.TimeoutError) as exc:
                 log.warning("peer %s unreachable: %s", self.peer.name, exc)
                 stats.peer_error(self.peer.name, f"unreachable: {exc}")
@@ -131,8 +141,12 @@ class Feeder:
             except Exception as exc:  # noqa: BLE001
                 log.exception("feed to %s failed", self.peer.name)
                 stats.peer_error(self.peer.name, f"failed: {exc}")
+            self.fails = 0 if ok else self.fails + 1
+            wait = self.retry
+            if self.backoff and self.fails:
+                wait = min(self.retry * 2 ** min(self.fails, 12), MAX_BACKOFF)
             try:
-                await asyncio.wait_for(self.wakeup.wait(), timeout=self.retry)
+                await asyncio.wait_for(self.wakeup.wait(), timeout=wait)
                 self.wakeup.clear()
             except asyncio.TimeoutError:
                 pass

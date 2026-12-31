@@ -227,7 +227,8 @@ class Supervisor:
         for name, peer in wanted.items():
             if name not in self.tasks:
                 self.tasks[name] = [
-                    asyncio.create_task(Feeder(self.node, peer, self.socks_port).run_forever()),
+                    asyncio.create_task(Feeder(self.node, peer, self.socks_port,
+                                               backoff=True).run_forever()),
                     asyncio.create_task(Puller(self.node, peer, self.socks_port).run_forever())]
                 log.info("agreed peer %s (%s) added: fed and pulled from", name, peer.address)
         return list(wanted.values())

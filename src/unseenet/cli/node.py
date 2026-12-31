@@ -115,6 +115,8 @@ def load_node_config(path: Path | None):
                       peering=_peering(path, node.get("peering", "auto")),
                       max_auto_peers=_count(path, "max_auto_peers", node.get("max_auto_peers", 4)),
                       peer_after_days=_count(path, "peer_after_days", node.get("peer_after_days", 3), 30),
+                      peer_quiet_days=_count(path, "peer_quiet_days", node.get("peer_quiet_days", 7), 365),
+                      peer_remove_days=_count(path, "peer_remove_days", node.get("peer_remove_days", 30), 365),
                       pow_defense=bool(node.get("pow_defense", True)),
                       ripen_to=int(node.get("ripen_to", 1)),
                       operator=data.get("operator", {}),
@@ -298,6 +300,8 @@ async def run_node(args) -> None:
     node.data_dir = data                     # ... and requests to peer (UN-RFC 0039)
     node.address = f"onion:{onion}" if tor is not None else None
     feeders.append(asyncio.create_task(Supervisor(node, data, socks_port).run_forever()))
+    from ..node.fading import Fader          # agreed peers that go quiet (UN-RFC 0039, 8)
+    feeders.append(asyncio.create_task(Fader(node, socks_port).run_forever()))
     from ..node.pulling import Puller
     feeders += [asyncio.create_task(Puller(node, peer, socks_port).run_forever())
                 for peer in config.peers if peer.pull]

@@ -32,6 +32,8 @@ class NodeBase:
         self._agreed: list[PeerConfig] = []   # peers.json, changed while running (#230)
         self.data_dir = None                  # where peers.json is; None: no agreements (0039)
         self.address = None                   # how others reach it, for a peering request
+        self.contact: dict[str, float] = {}   # node key -> last good connection (0039, 8)
+        self.offers: dict[tuple[str, str], tuple[int, int]] = {}   # (peer, day) -> (offered, bad)
         self._watchers: list[tuple[str, asyncio.Queue]] = []   # UN-RFC 0008 section 2
         self.stats = Stats()                  # for the operator's monitor (node/stats.py)
         self._blocks: dict[str, tuple[float, dict]] = {}   # group name -> (time, blocks)

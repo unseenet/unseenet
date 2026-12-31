@@ -38,10 +38,16 @@ class Accepting:
             art = self._accept(raw, source, now, from_peer, staged, held)
         except ArticleError as err:
             self.stats.rejected_one(err.reason)
+            if source and from_peer:                   # UN-RFC 0039 section 8: rubbish counted
+                from ..fading import note_offer
+                note_offer(self, source, err.reason)
             if err.reason == "later":
                 self._hold(raw, source, from_peer)
             raise
         self.stats.accepted_one(how or ("peer" if from_peer else "client"))
+        if source and from_peer:
+            from ..fading import note_offer
+            note_offer(self, source, None)
         if not from_peer and how in (None, "client"):
             self._spread_local(art)                # #230: out to announced nodes too
         self._reports_arrived(art)                 # UN-RFC 0045 section 6

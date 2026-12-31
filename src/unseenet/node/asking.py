@@ -82,8 +82,9 @@ def whom_to_ask(node, now: datetime | None = None) -> list[an.Announcement]:
     if data is None or node.config.peering == "off":
         return []
     now = now or datetime.now(timezone.utc)
+    from .fading import counting
     by_agreement = [e for e in agreed.read(data) if e["by"] == "agreement"]
-    if len(by_agreement) >= node.config.max_auto_peers:
+    if len(counting(node, by_agreement)) >= node.config.max_auto_peers:   # quiet ones do not (8)
         return []
     held = an.newest(held_announcements(node), now)
     taken_ops = {(held[e["key"]].operator if e["key"] in held and held[e["key"]].operator

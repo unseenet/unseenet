@@ -419,6 +419,15 @@ only while it has fewer than `max_auto_peers`. Whatever it agrees with, it
 keeps pulling from at least one node on the signed node list, so that one
 party with many nodes cannot become all of its sources.
 
+Agreed peers clean up after themselves. One that has not been in touch
+for a day is *quiet* and no longer takes a place; after `peer_quiet_days`
+(7) it is *asleep*, and the log says so once; after `peer_remove_days` (30)
+it is removed - but only if it no longer announces itself, so a node that
+is down for a move or an upgrade keeps its place. A peer that sends mostly
+articles that fail the checks (more than half of at least 100 in a day) is
+dropped and not asked again for 30 days. Peers you added yourself, here or
+in `node.toml`, are never removed; you are told instead.
+
 A declined node is answered so for 30 days. `--peers` lists every peer,
 and `--remove-peer <key>` ends an agreement. Peers in `node.toml` always
 win and are never touched.

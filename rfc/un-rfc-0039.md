@@ -3,7 +3,7 @@ Unseenet Working Group                                     A. Lorensen
 UN-RFC: 0039                                             December 2026
 Category: Standards Track
 Status: Draft
-Implemented: unseenet main (unreleased); partly - section 8 follows (#230)
+Implemented: unseenet main (unreleased)
 Updates: 0005, 0016, 0055
 
             Unseenet: Peering Agreements Between Nodes

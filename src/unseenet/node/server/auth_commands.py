@@ -70,6 +70,7 @@ class AuthCommands:
             return
         if peer is not None and valid:
             self.peer = peer.name
+            self.node.contact[peer.key] = time.time()   # alive, either way (UN-RFC 0039, 8)
             self.node.stats.peer_authenticated()
             self.send("281 peer authenticated")
             log.info("peer %s authenticated by key", peer.name)
