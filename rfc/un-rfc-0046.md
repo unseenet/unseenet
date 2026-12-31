@@ -1313,11 +1313,20 @@ line shows and acts on them:
   objections to members by key (UN-RFC 0054 sections 10, 11, 13.1, 19).
   Whether a shadow agrees with the council is judged by the replicas, not
   shown.
+- `GET /api/council/claims?group=`: `{"group", "claims"}`, the public
+  claims of the last 30 days in the council's claims group, newest first -
+  names for a registrar (UN-RFC 0054 section 8), top-level hierarchies
+  for a list council (UN-RFC 0020 section 5.2) - each `{"id", "date",
+  "state", "sender", "action", "name", "expires", "text"}`, `state` one of
+  `hidden`, `lapsed`, `waiting`, `given` and `answered`.
 
 The sentences (`summary`, `keeps`, `text`, `state_text`) are made by the
 runtime, so that every front end says the same; a front end shows them
 and keeps the articles themselves one step away.
-- `POST /api/council` `{"group", "action", ...}`: `sign` with `body`
+- `POST /api/council` `{"group", "action", ...}`: `preview` with `body`
+  answers the draft's manifest in plain fields and words as `council`,
+  with `ok` and `why` - whether the user's copy would count - and posts
+  nothing; `sign` with `body`
   (and `also`, the draft's other groups) posts the user's copy after the
   checks that say why it would not count; `admit` and `renounce` (the
   founder), `resign` (a member), `sponsor` and `unsponsor` (a full
