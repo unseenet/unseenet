@@ -415,8 +415,8 @@ async def c_council(app: App, args) -> None:
         elif what == "hearings":
             from ..core import council_words as cw
             hs = await s.council_hearings(args.group)
-            cur = (await s.council_chain(args.group)).current if hs else None
-            lines = [f"{h['id']}  {cw.change_text(h['change'], cur.data)}\n"
+            chain = await s.council_chain(args.group) if hs else None
+            lines = [f"{h['id']}  {cw.change_text(h['change'], cw.proposed_on(chain, h['seq']))}\n"
                      f"    {cw.hearing_text(h['state'], h['objections'], h['active'], h['closes'], h['applies'], h['urgent'], h['kind'])}\n"
                      f"    Reason: {h['reason'][:200]}"
                      + "".join(f"\n    Objection by {cw.short_key(o['key'])}"

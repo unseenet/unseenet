@@ -15,6 +15,7 @@ Not here: counting (``core/council.py``, ``core/proposals.py``), reading and pos
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import datetime
 
@@ -94,6 +95,15 @@ def change_text(change: dict, current: dict | None = None) -> str:
         return f"The council {verb} UN-RFC {number}." if number else \
             "The council changes the UN-RFC series."
     return "A change this client cannot describe; see the proposal itself."
+
+
+def proposed_on(chain, seq: int) -> dict:
+    """The manifest a proposal was made from (its ``seq``), to describe its change
+    against: after it passed, the current one already has what it added."""
+    counted = list(getattr(chain, "counted", None) or [])
+    if 1 <= seq <= len(counted):
+        return counted[seq - 1].data
+    return counted[-1].data if counted else {}
 
 
 def _manifest_text(m: dict, cur: dict) -> str:
@@ -291,3 +301,131 @@ def member_name(m, me: bytes, contact: Callable[[str], str | None] | None = None
             return f"member {order[key]}"
         return short_key(key)
     return who
+
+
+# --- the log (UN-RFC 0061 section 8) ------------------------------------------------------
+
+def manifest_change_text(before, after, who: Who | None = None) -> str:
+    """What one counted council manifest changed, from the one before it."""
+    who = who or short_key
+    old = {x.key: x for x in before.members}
+    new = {x.key: x for x in after.members}
+    for k, x in new.items():
+        if k not in old:
+            how = ("at the founder's request" if x.by == "founder" else
+                   "after running as a shadow that agreed with the council")
+            return f"{who(crypto.key_to_text(k))} joined the council on probation, {how}."
+    for k in old:
+        if k not in new:
+            return f"{who(crypto.key_to_text(k))} left the council."
+    for k, x in new.items():
+        if x.full and not old[k].full:
+            return f"{who(crypto.key_to_text(k))} is a full member now: the probation is over."
+    bf, af = before.founding, after.founding
+    if af is not None and bf != af:
+        if af.renounced and not (bf and bf.renounced):
+            return "The founder gave up the founding period."
+        return f"The founding period now lasts until {day(af.until)}."
+    fields = {k: after.data[k] for k in after.data
+              if k not in ("council", "serial") and before.data.get(k) != after.data.get(k)}
+    params = {k: getattr(after, k) for k in ("min_level", "max_probation", "sponsors")
+              if getattr(before, k) != getattr(after, k)}
+    if not fields and not params:
+        return "The council's manifest was renewed; nothing a person sees changed."
+    return _manifest_text({"fields": fields, "council": params}, before.data)
+
+
+def log_kind(subject: str) -> str:
+    """The kind of a log entry, from its subject: ``hearing-open``, ``hearing-extended``,
+    ``hearing-closed``, ``not-applied``, ``fork``, ``council``, ``founding``,
+    ``inactive-soon`` or ``other``."""
+    words = subject.split()
+    if len(words) == 3 and words[0] == "hearing" and words[2] in ("open", "extended", "closed"):
+        return f"hearing-{words[2]}"
+    if len(words) == 4 and words[:1] == ["proposal"] and words[2:] == ["not", "applied"]:
+        return "not-applied"
+    if words[:2] == ["fork", "at"]:
+        return "fork"
+    if len(words) == 2 and words[0] in ("council", "founding") and words[1].isdigit():
+        return words[0]
+    if len(words) == 4 and words[:2] == ["inactive", "soon"]:
+        return "inactive-soon"
+    return "other"
+
+
+def log_text(subject: str, body: str, chain=None, changes: dict[str, str] | None = None,
+             who: Who | None = None) -> str:
+    """One log entry in a sentence. ``chain`` (the council's counted manifests) and
+    ``changes`` (proposal id -> its change in words) fill in what the subject names;
+    without them the sentence is vaguer, never wrong. The replica's own text is used
+    only for what the subject cannot say (whether a hearing passed)."""
+    who = who or short_key
+    changes = changes or {}
+    kind = log_kind(subject)
+    words = subject.split()
+    if kind.startswith("hearing-") or kind == "not-applied":
+        pid = words[1]
+        what = changes.get(pid)
+        about = f": {what}" if what else f" (proposal {pid})."
+        if kind == "hearing-open":
+            return "A hearing opened" + about
+        if kind == "hearing-extended":
+            return "A hearing was extended because of the objections" + about
+        if kind == "not-applied":
+            return "A proposal passed but could not be applied" + about
+        found = re.search(r"the proposal (passed|failed)", body)
+        objections = re.match(r"(\d+) objections?", body.strip())
+        n = f" with {_plural(int(objections.group(1)), 'objection')}" if objections else ""
+        if found and found.group(1) == "failed":
+            return f"A proposal was stopped by objections{n}" + about
+        if found:
+            return f"A proposal passed{n}" + about
+        return "A hearing closed" + about
+    if kind == "fork":
+        return (f"Two different council manifests number {words[2]} both count: keys are "
+                "stolen or misused. Nothing new is applied.")
+    counted = list(getattr(chain, "counted", None) or [])
+    if kind == "council":
+        n = int(words[1])
+        if 2 <= n <= len(counted):
+            return manifest_change_text(counted[n - 2], counted[n - 1], who)
+        return f"The council's manifest number {n} counts."
+    if kind == "founding":
+        n = int(words[1])
+        f = counted[n - 1].founding if 1 <= n <= len(counted) else None
+        if f is not None:
+            missing = max(0, f.size - len(counted[n - 1].full))
+            return (f"The council is in its founding period until {day(f.until)}, or until "
+                    f"it has {f.size} full members ({missing} to go).")
+        return "The council is in its founding period."
+    if kind == "inactive-soon":
+        return (f"{who(words[2])} stops counting as an active member on {words[3]}, unless "
+                "they write in the council's talk or proposals group. Their replica keeps "
+                "working.")
+    first = body.strip().splitlines()[0] if body.strip() else subject
+    return first[:300]
+
+
+def log_entries(posts, members: set[str], chain=None, changes: dict[str, str] | None = None,
+                who: Who | None = None) -> list[dict]:
+    """The log as a person reads it: every replica posts each entry, so entries with one
+    subject are shown once (UN-RFC 0061 section 8), with who posted them; posts by keys
+    that were never members are left out. ``posts`` have ``subject``, ``author_key``,
+    ``date``, ``body`` and ``message_id``. Newest first."""
+    who = who or short_key
+    seen: dict[str, dict] = {}
+    for p in sorted(posts, key=lambda p: (p.date, p.message_id)):
+        if p.author_key not in members or not p.subject:
+            continue
+        e = seen.get(p.subject)
+        if e is None:
+            seen[p.subject] = e = {"subject": p.subject, "kind": log_kind(p.subject),
+                                   "date": p.date, "by": [], "message_ids": [],
+                                   "text": log_text(p.subject, p.body, chain, changes, who)}
+        if p.author_key not in e["by"]:
+            e["by"].append(p.author_key)
+        e["message_ids"].append(p.message_id)
+    out = sorted(seen.values(), key=lambda e: e["date"], reverse=True)
+    for e in out:
+        e["by_names"] = [who(k) for k in e["by"]]
+    return out

@@ -147,7 +147,9 @@ class Registrar:
         msgs = await self.s.fetch_group(self.group)
         self.messages = msgs
         manifest = self.s.manifest_data(self.group)
-        if not manifest:                    # a council manifest counts only through its chain
+        # a council manifest counts only through its chain; the vault's copy of it
+        # (Session.council_chain) is only a cache, never trusted for who may sign
+        if not manifest or isinstance(manifest.get("council"), dict):
             chain = await self.s.council_chain(self.group)
             if chain.current is not None:
                 self.chain = chain

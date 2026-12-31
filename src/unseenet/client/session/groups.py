@@ -271,6 +271,10 @@ class GroupsMixin:
             return Permission(True)          # open, moderated (goes to approval)
         if me in data.get("posters", []):
             return Permission(True)
+        council = data.get("council")        # a council's members post too (UN-RFC 0054 6)
+        if isinstance(council, dict) and any(isinstance(m, dict) and m.get("key") == me
+                                             for m in council.get("members", [])):
+            return Permission(True)
         if data.get("comments") != "open":
             return Permission(False, "Channel: only the owner and posters write", "channel")
         if reply_to is None:

@@ -93,8 +93,20 @@ class CouncilMixin:
         return out
 
     async def council_chain(self, group_id: str, node: str | None = None) -> cn.Chain:
-        """The council group's chain, counted here from the copies (UN-RFC 0054, 5)."""
-        return cn.count_chain(group_id, await self.council_copies(group_id, node))
+        """The council group's chain, counted here from the copies (UN-RFC 0054, 5).
+        For a group the vault knows, the current manifest is kept as its manifest, so
+        that it is known offline - which groups the council keeps (#928, #930), its
+        title - as an owner's manifest is."""
+        chain = cn.count_chain(group_id, await self.council_copies(group_id, node))
+        cur = chain.current
+        entry = self.data.get("groups", {}).get(group_id)
+        if cur is not None and entry is not None:
+            old = entry.get("manifest") or {}
+            if int(old.get("serial", 0)) < cur.seq or not isinstance(old.get("council"), dict):
+                entry["manifest"] = dict(cur.data)
+                entry["type"] = cur.type
+                self.save()
+        return chain
 
     # --- a new council ---
     @staticmethod
@@ -270,6 +282,7 @@ class CouncilMixin:
             dates = {i.author: i.date for i in props
                      if i.subject == f"{pr.OBJECTION} {h.proposal.id}"}
             out.append({"id": h.proposal.id, "kind": h.proposal.kind, "change": h.proposal.change,
+                        "seq": h.proposal.seq,
                         "reason": h.proposal.reason, "urgent": h.proposal.urgent,
                         "state": o.state, "objections": o.objections, "active": o.active,
                         "closes": o.closes, "applies": o.applies,
@@ -281,6 +294,43 @@ class CouncilMixin:
                                                          key=lambda kv: dates.get(kv[0]) or now)],
                         "you_objected": me in every})
         return out
+
+    # --- which councils, and their log (UN-RFC 0061 section 8, #928) ---
+    def known_councils(self) -> list[str]:
+        """The councils this client relies on - the project's - and every other council
+        group whose manifest it holds, the project's first. The groups a council keeps
+        (its claims, proposals, lists, talk, room ...) are council groups too, but not
+        councils of their own."""
+        from ...known_nodes import LISTS_COUNCIL, NAMES_COUNCIL
+        groups = self.data.get("groups", {})
+        manifests = {gid: (e or {}).get("manifest") or {} for gid, e in groups.items()}
+        councils = [g for g, m in manifests.items() if isinstance(m.get("council"), dict)]
+        kept: set[str] = set()
+        for g in councils:
+            m = manifests[g]
+            kept |= {m[f] for f in (*self.COUNCIL_MACHINE_FIELDS, "talk", "room")
+                     if isinstance(m.get(f), str)}
+            for f in self.COUNCIL_MACHINE_MAPS:
+                if isinstance(m.get(f), dict):
+                    kept |= {v for v in m[f].values() if isinstance(v, str)}
+        out = [NAMES_COUNCIL, LISTS_COUNCIL]
+        return out + sorted(g for g in councils if g not in kept and g not in out)
+
+    async def council_log(self, group_id: str, chain: cn.Chain | None = None) -> list[dict]:
+        """The council's log as a person reads it, newest first: each entry once, in a
+        sentence, with the members whose replicas posted it (``core.council_words``)."""
+        from ...core import council_words as cw
+        chain = chain or await self.council_chain(group_id)
+        cur = chain.current
+        if cur is None or not cur.data.get("log"):
+            return []
+        posts = [m for m in await self.fetch_group(cur.data["log"])
+                 if m.readable and m.author_key and m.date]
+        members = {crypto.key_to_text(x.key) for m in chain.counted for x in m.members}
+        changes = {h["id"]: cw.change_text(h["change"], cw.proposed_on(chain, h["seq"]))
+                   for h in await self.council_hearings(group_id)}
+        who = cw.member_name(cur, self.identity().public_key, self.contact_name)
+        return cw.log_entries(posts, members, chain, changes, who)
 
     # --- the council's room (UN-RFC 0054 section 21) ---
     async def council_room_keys(self, room: str, node: str | None = None) -> list[dict]:
