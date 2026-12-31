@@ -193,6 +193,7 @@ The protocol is designed to be extended without breaking old software:
 | 0036 | Attestations                                  | Standards Track |
 | 0037 | Matrix Gateways                               | Standards Track |
 | 0038 | Gateway Cooperation and the Gateway Directory | Standards Track |
+| 0039 | Peering Agreements Between Nodes              | Standards Track |
 | 0040 | Key-bound Groups at Scale                     | Standards Track |
 | 0041 | Fetching Many Manifests at Once               | Standards Track |
 | 0042 | Editing Posts (Supersedes)                    | Standards Track |
