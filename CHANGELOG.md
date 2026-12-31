@@ -9,6 +9,12 @@ Protocol changes are made through the [UN-RFC series](rfc/), not here.
 
 ### Added
 
+- **A node asks to peer by itself** (#230, UN-RFC 0039 sections 6-7): the announced
+  nodes it pulls from are on trial - each good pull is a day in `trial.json` - and once one
+  has `peer_after_days` (3) and carries something in common, the node asks it, at most one
+  a day, never two of one operator, while it has fewer than `max_auto_peers`. Among the
+  nodes it pulls from, one is always taken from the signed node list, not at random.
+
 - **Accepted** by the maintainer, 31 Dec: UN-RFC 0039, peering agreements between nodes
   (#230) - `282` for a proven key that is not a peer, `XUN-PEERING ASK/DROP/STATUS`,
   `peering = auto|ask|off`, the pull relation as the trial, one agreed peer per operator
@@ -601,7 +607,6 @@ help bot, watchman, stats) need a release that allows 0.7.
   The period changes only by renouncing, or - once over - by an extension of at most a
   year. `unseenet council create --founding YEARS` makes one with you as founder;
   `council show` and `sign` show it openly.
-
 
 ### Fixed
 
@@ -2419,7 +2424,6 @@ incomplete by the daily check.
   `dk.snak (5) ◄1 ♦2`, *For you* the same for all groups, and the
   notification says whether it is a reply or a post naming you. The core
   has `Session.for_you_counts()` for other clients. (#170)
-
 
 ### Fixed
 

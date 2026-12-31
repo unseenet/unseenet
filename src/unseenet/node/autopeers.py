@@ -99,6 +99,12 @@ def candidates(node: Node, now: datetime, shunned=frozenset()) -> list[tuple[an.
     return out
 
 
+def listed_keys() -> set[str]:
+    """The node keys on the signed node list this release carries (UN-RFC 0010)."""
+    from ..known_nodes import KNOWN_NODES
+    return {n.node_key for n in KNOWN_NODES if n.node_key}
+
+
 def peer_for(a: an.Announcement, address: str) -> PeerConfig:
     """A pull-only peer for an announced node; its name is stable per key, so the pull
     remembers where it was (``Store.pulled_since``)."""
@@ -153,7 +159,29 @@ class AutoPeers:
             self.chosen[k] = pool[k]
             self.fails.pop(k, None)
             log.info("pulling from announced node %s (%s) too", pool[k][0].name, k)
+        self._keep_a_listed_source(pool)
         return list(self.chosen)
+
+    def _keep_a_listed_source(self, pool) -> None:
+        """UN-RFC 0039 section 7: at least one source from the signed node list, not
+        chosen at random - so a party with many announced nodes cannot be all of them.
+        A configured or agreed peer on the list counts."""
+        listed = listed_keys()
+        if not self.count or not listed:
+            return
+        if any(k in listed for k in self.chosen) or any(p.key in listed for p in self.node.peers()):
+            return
+        options = [k for k in pool if k in listed and k not in self.chosen]
+        if not options:
+            return
+        regular = [k for k in self.chosen if k != self.welcome]
+        if len(regular) >= self.count and regular:
+            self.chosen.pop(random.choice(regular))
+        k = random.choice(options)
+        self.chosen[k] = pool[k]
+        self.fails.pop(k, None)
+        log.info("pulling from listed node %s (%s): one source not chosen at random",
+                 pool[k][0].name, k)
 
     async def run_once(self) -> dict[str, dict]:
         """One pull from each chosen node. Returns the results by key."""
@@ -164,6 +192,9 @@ class AutoPeers:
                 results[key] = await Puller(self.node, peer_for(a, address), self.socks_port,
                                             must_prove=True).run_once()
                 self.fails[key] = 0
+                if getattr(self.node, "data_dir", None) is not None:   # a day of trial (0039, 6)
+                    from .asking import note_pulled
+                    note_pulled(self.node.data_dir, key)
             except WrongNodeError as exc:
                 log.warning("announced node %s does not have the key it announced: %s; "
                             "left out for a day", a.name, exc)
